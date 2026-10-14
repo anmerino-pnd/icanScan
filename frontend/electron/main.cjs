@@ -1,103 +1,177 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { spawn, execSync } = require('child_process');
+const net = require('net');
 const http = require('http');
+const { spawn, execFileSync } = require('child_process');
 
-process.on('uncaughtException', (err) => {
-  try {
-    fs.writeFileSync(
-      path.join(app.getPath('temp'), 'icanscan-crash.log'),
-      `${new Date().toISOString()}\n${err.stack || err}\n`
-    );
-  } catch (e) { /* silent fail */ }
-});
-process.on('unhandledRejection', (reason, promise) => {
-  try {
-    fs.writeFileSync(
-      path.join(app.getPath('temp'), 'icanscan-rejection.log'),
-      `${new Date().toISOString()}\n${reason.stack || reason}\n`
-    );
-  } catch (e) { /* silent fail */ }
-});
+// ---------------------------------------------------------------------------
+// Diagnostics. Written to the OS temp dir, which Electron guarantees exists and
+// is writable (also inside MSIX). Never throws.
+// ---------------------------------------------------------------------------
+const DIAG_FILE = (() => {
+  try { return path.join(app.getPath('temp'), 'icanscan-startup.log'); } catch (e) { return null; }
+})();
+function diag(msg) {
+  const line = `${new Date().toISOString()} ${msg}\n`;
+  try { process.stdout.write(line); } catch (e) { /* no console */ }
+  if (!DIAG_FILE) return;
+  try { fs.appendFileSync(DIAG_FILE, line); } catch (e) { /* ignore */ }
+}
+try { if (DIAG_FILE) fs.writeFileSync(DIAG_FILE, ''); } catch (e) { /* ignore */ }
 
-let mainWindow;
+process.on('uncaughtException', (err) => diag(`[uncaughtException] ${err && err.stack ? err.stack : err}`));
+process.on('unhandledRejection', (reason) => diag(`[unhandledRejection] ${reason && reason.stack ? reason.stack : reason}`));
+
+const PREFERRED_PORT = 8000;          // stable origin keeps localStorage (language preference) across launches
+const STARTUP_TIMEOUT_MS = 90000;     // cold start on a fresh VM with antivirus scanning can be slow
+const BACKEND_LOG_LIMIT = 64 * 1024;
+
+let mainWindow = null;
 let serverProcess = null;
-let backendLogOutput = '';
+let backendLog = '';
+let backendExited = null;             // { code, signal } once the backend process ends
+let quitting = false;
 
-function killPort8000() {
-  try {
-    if (process.platform === 'win32') {
-      execSync('for /f "tokens=5" %a in (\'netstat -aon ^| findstr :8000 ^| findstr LISTENING\') do taskkill /f /pid %a /t 2>nul', { shell: 'cmd.exe', stdio: 'ignore' });
-    } else {
-      execSync('lsof -t -i:8000 | xargs kill -9 2>/dev/null', { stdio: 'ignore' });
+// ---------------------------------------------------------------------------
+// Single instance: a second launch must not start a second backend.
+// ---------------------------------------------------------------------------
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
-  } catch (e) {
-    // Port 8000 clean
-  }
+  });
+  app.whenReady().then(bootstrap);
 }
 
-function waitForServer(url, maxWaitMs = 15000) {
-  return new Promise((resolve, reject) => {
-    const start = Date.now();
-    const check = () => {
-      const req = http.get(url, (res) => {
-        resolve(true);
-      });
-      req.on('error', (err) => {
-        if (Date.now() - start > maxWaitMs) {
-          reject(new Error('El servidor backend de Python no respondió a tiempo.'));
-        } else {
-          setTimeout(check, 250);
-        }
-      });
-      req.end();
-    };
-    check();
+function appendBackendLog(chunk) {
+  backendLog += chunk;
+  if (backendLog.length > BACKEND_LOG_LIMIT) backendLog = backendLog.slice(-BACKEND_LOG_LIMIT);
+}
+
+function isPortFree(port) {
+  return new Promise((resolve) => {
+    const srv = net.createServer();
+    srv.once('error', () => resolve(false));
+    srv.once('listening', () => srv.close(() => resolve(true)));
+    srv.listen(port, '127.0.0.1');
   });
 }
 
-function startPythonBackend() {
-  killPort8000(); // Guarantee zero stale python servers on port 8000 before startup
-  
+function getEphemeralPort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+async function pickPort() {
+  if (await isPortFree(PREFERRED_PORT)) return PREFERRED_PORT;
+  diag(`[port] ${PREFERRED_PORT} is busy, using an ephemeral port instead`);
+  return getEphemeralPort();
+}
+
+function startPythonBackend(port) {
+  const args = ['--host', '127.0.0.1', '--port', String(port), '--parent-pid', String(process.pid)];
+
   if (app.isPackaged) {
-    const backendExe = path.join(process.resourcesPath, 'backend', 'icanscan-backend', process.platform === 'win32' ? 'icanscan-backend.exe' : 'icanscan-backend');
+    const backendDir = path.join(process.resourcesPath, 'backend');
+    const backendExe = path.join(backendDir, process.platform === 'win32' ? 'icanscan-backend.exe' : 'icanscan-backend');
     const frontendDistPath = path.join(process.resourcesPath, 'frontend_dist');
-    console.log('Starting packaged Python standalone backend from:', backendExe);
-    console.log('Frontend dist path:', frontendDistPath);
-    serverProcess = spawn(backendExe, [], {
+    diag(`[backend] exe=${backendExe} exists=${fs.existsSync(backendExe)}`);
+    diag(`[backend] frontend=${frontendDistPath} exists=${fs.existsSync(path.join(frontendDistPath, 'index.html'))}`);
+    serverProcess = spawn(backendExe, args, {
+      cwd: backendDir,
       shell: false,
-      stdio: 'pipe',
-      env: { ...process.env, FRONTEND_DIST_PATH: frontendDistPath }
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, FRONTEND_DIST_PATH: frontendDistPath, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }
     });
   } else {
     const rootDir = path.join(__dirname, '..', '..');
-    console.log('Starting Python dev backend process from:', rootDir);
-    serverProcess = spawn('uv', ['run', 'python', '-m', 'uvicorn', 'icanscan.main:app', '--host', '127.0.0.1', '--port', '8000'], {
+    diag(`[backend] dev mode from ${rootDir}`);
+    serverProcess = spawn('uv', ['run', 'python', 'backend_entry.py', ...args], {
       cwd: rootDir,
       shell: true,
-      stdio: 'pipe'
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }
     });
   }
 
-  if (serverProcess.stdout) {
-    serverProcess.stdout.on('data', (data) => {
-      backendLogOutput += data.toString();
-      console.log(data.toString());
-    });
-  }
-  
-  if (serverProcess.stderr) {
-    serverProcess.stderr.on('data', (data) => {
-      backendLogOutput += data.toString();
-      console.error(data.toString());
-    });
-  }
-
+  serverProcess.stdout.on('data', (d) => appendBackendLog(d.toString()));
+  serverProcess.stderr.on('data', (d) => appendBackendLog(d.toString()));
   serverProcess.on('error', (err) => {
-    backendLogOutput += `\nError spawning backend: ${err.message}`;
-    console.error('Failed to spawn Python backend:', err);
+    appendBackendLog(`\n[spawn error] ${err.message}\n`);
+    diag(`[backend] spawn error: ${err.message}`);
+    backendExited = backendExited || { code: -1, signal: null };
   });
+  serverProcess.on('exit', (code, signal) => {
+    backendExited = { code, signal };
+    diag(`[backend] exited code=${code} signal=${signal}`);
+  });
+}
+
+function probe(url) {
+  return new Promise((resolve) => {
+    const req = http.get(url, { timeout: 2000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode === 200);
+    });
+    req.on('timeout', () => { req.destroy(); resolve(false); });
+    req.on('error', () => resolve(false));
+  });
+}
+
+async function waitForServer(baseUrl) {
+  const start = Date.now();
+  while (Date.now() - start < STARTUP_TIMEOUT_MS) {
+    if (backendExited) {
+      throw new Error(`The processing engine stopped unexpectedly (exit code ${backendExited.code}).`);
+    }
+    if (await probe(`${baseUrl}/api/health`)) {
+      diag(`[backend] ready after ${Date.now() - start} ms`);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`The processing engine did not respond within ${STARTUP_TIMEOUT_MS / 1000} s.`);
+}
+
+function stopBackend() {
+  if (!serverProcess || backendExited) return;
+  const pid = serverProcess.pid;
+  try {
+    if (process.platform === 'win32' && pid) {
+      execFileSync('taskkill', ['/pid', String(pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
+    } else {
+      serverProcess.kill('SIGTERM');
+    }
+  } catch (e) { /* already gone */ }
+}
+
+function writeStartupErrorLog() {
+  const candidates = [
+    path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'iCanScan', 'logs'),
+    app.getPath('temp')
+  ];
+  for (const dir of candidates) {
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, 'startup-error.log');
+      fs.writeFileSync(file, backendLog || 'No backend output was captured.');
+      return file;
+    } catch (e) { /* try next */ }
+  }
+  return null;
 }
 
 function createWindow() {
@@ -106,7 +180,8 @@ function createWindow() {
     height: 920,
     minWidth: 380,
     minHeight: 500,
-    title: 'Doc Scan PDF Scanner - Studio',
+    show: false,
+    title: 'iCanScan Studio',
     icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: '#0b0d11',
     autoHideMenuBar: true,
@@ -117,7 +192,9 @@ function createWindow() {
     }
   });
 
-  // Intercept new window requests (e.g. PayPal/donation external links) to open in default browser
+  mainWindow.once('ready-to-show', () => mainWindow && mainWindow.show());
+
+  // External links (donations, docs) open in the default browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http:') || url.startsWith('https:')) {
       shell.openExternal(url);
@@ -126,53 +203,13 @@ function createWindow() {
     return { action: 'allow' };
   });
 
-  // Clear session cache to ensure fresh static UI bundle loading
-  mainWindow.webContents.session.clearCache().catch(() => {});
+  mainWindow.on('closed', () => { mainWindow = null; });
 
-  // Load the FastAPI server root which serves both the API and our built React UI
-  mainWindow.loadURL('http://127.0.0.1:8000');
-
-  mainWindow.on('closed', () => {
-    mainWindow = null;
-  });
+  // Instant branded splash while the Python engine boots.
+  mainWindow.loadFile(path.join(__dirname, 'loading.html'));
 }
 
-app.whenReady().then(async () => {
-  startPythonBackend();
-
-  try {
-    console.log('Esperando a que el servidor de Python inicie en el puerto 8000...');
-    await waitForServer('http://127.0.0.1:8000');
-    console.log('¡Servidor Python listo! Abriendo ventana de la aplicación...');
-    try {
-      fs.appendFileSync(path.join(app.getPath('temp'), 'icanscan-crash.log'), `${new Date().toISOString()} [DIAGNOSTIC] Intentando createWindow()\n`);
-    } catch(e){}
-    createWindow();
-    try {
-      fs.appendFileSync(path.join(app.getPath('temp'), 'icanscan-crash.log'), `${new Date().toISOString()} [DIAGNOSTIC] createWindow() ejecutado con éxito\n`);
-    } catch(e){}
-  } catch (err) {
-    console.error('Error al conectar con el backend:', err);
-    
-    // Save log to file safely
-    let logPath = 'Ubicación no disponible (error de escritura)';
-    try {
-      const logDir = path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'iCanScan', 'logs');
-      fs.mkdirSync(logDir, { recursive: true });
-      logPath = path.join(logDir, 'startup-error.log');
-      fs.writeFileSync(logPath, backendLogOutput || 'No hay logs disponibles del backend.');
-    } catch (fsErr) {
-      console.error('Error al intentar guardar el log de inicio:', fsErr);
-    }
-
-    dialog.showErrorBox(
-      'Error de Inicio - Doc Scan PDF Scanner',
-      `No se pudo conectar con el servidor backend de Python.\nRevisa el archivo de log para más detalles:\n${logPath}`
-    );
-    app.quit();
-  }
-
-  // Handle native Save As dialog requests from React
+function registerIpc() {
   ipcMain.handle('dialog:saveFile', async (event, suggestedName = 'DocScan_Reporte.pdf') => {
     const result = await dialog.showSaveDialog(mainWindow, {
       title: 'Guardar Documento PDF de Alta Calidad',
@@ -182,10 +219,7 @@ app.whenReady().then(async () => {
         { name: 'Todos los archivos', extensions: ['*'] }
       ]
     });
-    if (result.canceled) {
-      return null;
-    }
-    return result.filePath;
+    return result.canceled ? null : result.filePath;
   });
 
   ipcMain.handle('dialog:openFile', async (event, options = {}) => {
@@ -197,10 +231,7 @@ app.whenReady().then(async () => {
         { name: 'Todos los archivos', extensions: ['*'] }
       ]
     });
-    if (result.canceled) {
-      return [];
-    }
-    return result.filePaths;
+    return result.canceled ? [] : result.filePaths;
   });
 
   ipcMain.handle('dialog:openImage', async (event, options = {}) => {
@@ -212,27 +243,45 @@ app.whenReady().then(async () => {
         { name: 'Todos los archivos', extensions: ['*'] }
       ]
     });
-    if (result.canceled) {
-      return [];
-    }
-    return result.filePaths;
+    return result.canceled ? [] : result.filePaths;
   });
+}
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
-  });
-});
+async function bootstrap() {
+  diag(`[app] v${app.getVersion()} packaged=${app.isPackaged} resources=${process.resourcesPath}`);
+  registerIpc();
+  createWindow();
 
-app.on('window-all-closed', () => {
-  if (serverProcess) {
-    try {
-      if (process.platform === 'win32') {
-        execSync(`taskkill /f /t /pid ${serverProcess.pid} 2>nul`, { shell: 'cmd.exe', stdio: 'ignore' });
-      } else {
-        serverProcess.kill('SIGTERM');
-      }
-    } catch (e) {}
+  try {
+    const port = await pickPort();
+    const baseUrl = `http://127.0.0.1:${port}`;
+    startPythonBackend(port);
+    await waitForServer(baseUrl);
+
+    if (!mainWindow) return; // user closed the splash
+    // Make sure a new app version never renders a stale cached UI bundle.
+    await mainWindow.webContents.session.clearCache().catch(() => {});
+    await mainWindow.loadURL(baseUrl);
+    diag('[app] UI loaded');
+  } catch (err) {
+    diag(`[app] startup failed: ${err && err.stack ? err.stack : err}`);
+    if (quitting) return;
+    const logFile = writeStartupErrorLog();
+    dialog.showErrorBox(
+      'iCanScan Studio',
+      `iCanScan could not start its local processing engine.\n${err.message}\n\n` +
+      `No se pudo iniciar el motor de procesamiento local.\n\n` +
+      (logFile ? `Log: ${logFile}` : '')
+    );
+    app.quit();
   }
-  killPort8000();
+}
+
+app.on('before-quit', () => { quitting = true; stopBackend(); });
+app.on('window-all-closed', () => {
+  stopBackend();
   if (process.platform !== 'darwin') app.quit();
+});
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) bootstrap();
 });

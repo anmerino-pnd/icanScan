@@ -91,6 +91,11 @@ def _cleanup_old_cache(max_age_hours: int = 24):
 def on_startup():
     _cleanup_old_cache(max_age_hours=24)
 
+@app.get("/api/health")
+def health():
+    """Readiness probe used by the Electron shell before loading the UI."""
+    return {"ok": True, "frontend": os.path.isdir(FRONTEND_DIST)}
+
 @app.post("/api/cache/clean")
 def trigger_cache_clean():
     """Manual trigger to purge all old files from cache."""
@@ -579,8 +584,11 @@ def save_tool_output_to_path(request: ToolSaveToPathRequest):
                 source_file = info.get("compressed_path") or info.get("original_path")
             else:
                 raise HTTPException(status_code=404, detail="Archivo no encontrado en registro")
+        elif rel_path.startswith("cache/"):
+            # /cache is mounted from CACHE_DIR (in %LOCALAPPDATA%), not from the source tree
+            source_file = os.path.join(CACHE_DIR, *rel_path.split("/")[1:])
         else:
-            source_file = os.path.join(os.path.abspath(os.path.dirname(__file__)), "..", "..", rel_path)
+            raise HTTPException(status_code=400, detail="URL de origen no soportada")
             
         if not source_file:
             raise HTTPException(status_code=404, detail="El archivo no existe")

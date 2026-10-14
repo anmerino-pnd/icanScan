@@ -1,7 +1,7 @@
 {
   "name": "icanscan-studio",
-  "version": "1.2.3",
-  "description": "iCanScan Studio - El Escáner y Suite PDF Sketchbook de Alta Calidad",
+  "version": "1.2.4",
+  "description": "iCanScan Studio - Private offline document scanner and PDF suite",
   "author": "Angel Merino <acedeno00@gmail.com>",
   "private": true,
   "type": "module",
@@ -12,25 +12,34 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "app": "electron electron/main.cjs",
+    "build:backend": "cd .. && uv run pyinstaller --noconfirm --clean --distpath dist-backend --workpath build icanscan_backend.spec",
     "dist": "npm run build && electron-builder --win nsis",
-    "build:msix": "npm run build && electron-builder --win appx"
+    "build:msix": "npm run build && electron-builder --win appx",
+    "build:store": "npm run build:backend && npm run build:msix"
   },
   "build": {
     "appId": "com.docscan.studio",
     "productName": "iCanScan Studio",
+    "npmRebuild": false,
     "copyright": "Copyright © 2026 Angel Merino",
     "directories": {
       "output": "dist-app",
       "buildResources": "electron"
     },
     "files": [
-      "dist/**/*",
-      "electron/**/*"
+      "package.json",
+      "electron/main.cjs",
+      "electron/preload.cjs",
+      "electron/loading.html",
+      "electron/package.json",
+      "electron/icon.ico",
+      "electron/icon.png"
     ],
     "extraResources": [
       {
-        "from": "../dist-backend/icanscan-backend.exe",
-        "to": "backend/icanscan-backend/icanscan-backend.exe"
+        "from": "../dist-backend/icanscan-backend",
+        "to": "backend",
+        "filter": ["**/*"]
       },
       {
         "from": "dist",
@@ -51,18 +60,21 @@
       "identityName": "AngelMerino.iCanScan",
       "publisher": "CN=C630BBC2-C1EA-4A24-A731-3F1F0957A9CB",
       "publisherDisplayName": "Angel Merino",
-      "displayName": "iCanScan"
+      "displayName": "iCanScan",
+      "backgroundColor": "#0b0d11",
+      "languages": ["en-US"],
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.26100.0"
     }
   },
-  "dependencies": {
+  "dependencies": {},
+  "devDependencies": {
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "lucide-react": "^1.25.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
-  },
-  "devDependencies": {
+    "react-dom": "^19.2.7",
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
