@@ -3,7 +3,6 @@ import { arrayMove } from '@dnd-kit/sortable';
 import ScannerControls from './components/ScannerControls';
 import PageGrid from './components/PageGrid';
 import PreviewStudioModal from './components/PreviewStudioModal';
-import ExportBar from './components/ExportBar';
 import CustomModal from './components/CustomModal';
 import PdfCompressorView from './components/PdfCompressorView';
 import PdfToolsView from './components/PdfToolsView';
@@ -32,23 +31,12 @@ export default function App() {
   const inspectingPageIndex = pages.findIndex(p => p.id === inspectingPageId);
   
   const [isScanning, setIsScanning] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [exportQuality, setExportQuality] = useState('lossless');
 
-  const [isWideScreen, setIsWideScreen] = useState(
-    typeof window !== 'undefined' ? window.innerWidth >= 900 : true
-  );
-
-  useEffect(() => {
-    const handleResize = () => {
-      setIsWideScreen(window.innerWidth >= 900);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
   // Top navigation tabs
-  const [activeTab, setActiveTab] = useState('studio'); // 'studio' | 'compressor'
+  const [activeTab, setActiveTab] = useState('studio'); // 'studio' | 'compressor' | 'tools'
 
   // Custom modal state
   const [modalState, setModalState] = useState({
@@ -56,11 +44,12 @@ export default function App() {
     title: '',
     message: '',
     type: 'alert',
-    onConfirm: null
+    onConfirm: null,
+    savedPath: null
   });
 
-  const showModal = ({ title, message, type = 'alert', onConfirm = null }) => {
-    setModalState({ isOpen: true, title, message, type, onConfirm });
+  const showModal = ({ title, message, type = 'alert', onConfirm = null, savedPath = null }) => {
+    setModalState({ isOpen: true, title, message, type, onConfirm, savedPath });
   };
 
   // Fetch available hardware scanners
@@ -115,18 +104,108 @@ export default function App() {
       } else {
         const err = await res.json();
         showModal({
-          title: "Error al Escanear",
-          message: err.detail || "Fallo durante la captura óptica."
+          title: t('app.errors.scanErrorTitle'),
+          message: err.detail || t('app.errors.scanErrorDefault')
         });
       }
     } catch (err) {
       showModal({
-        title: "Servidor Backend Desconectado",
-        message: "No se pudo conectar con el servidor backend en http://127.0.0.1:8000. Asegúrate de que el backend de Python esté corriendo correctamente."
+        title: t('app.errors.backendOfflineTitle'),
+        message: t('app.errors.backendOfflineMsg')
       });
       console.error(err);
     } finally {
       setIsScanning(false);
+    }
+  };
+
+  // Import existing images or PDFs into the Studio scanning table
+  const importPathsToStudio = async (filePaths) => {
+    if (!filePaths || filePaths.length === 0) return;
+    setIsImporting(true);
+    try {
+      const res = await fetch(`${API_BASE}/api/pages/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          file_paths: filePaths,
+          start_page_num: pages.length + 1
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.pages && data.pages.length > 0) {
+          setPages(prev => [...prev, ...data.pages]);
+        }
+      } else {
+        const err = await res.json();
+        showModal({
+          title: t('app.errors.importErrorTitle'),
+          message: err.detail || t('app.errors.importErrorMsg')
+        });
+      }
+    } catch (err) {
+      console.error("Error importing files into Studio:", err);
+      showModal({
+        title: t('app.errors.importErrorTitle'),
+        message: t('app.errors.importErrorMsg')
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
+  const handleImportClick = async () => {
+    if (window.electronAPI && window.electronAPI.openFileDialog) {
+      try {
+        const paths = await window.electronAPI.openFileDialog({
+          title: t('scanner.importFiles'),
+          filters: [
+            { name: 'Documentos PDF e Imágenes (PDF, PNG, JPG, WEBP, BMP)', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp'] }
+          ]
+        });
+        if (paths && paths.length > 0) {
+          await importPathsToStudio(paths);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+      return;
+    }
+    const inputEl = document.getElementById('studio-import-input');
+    if (inputEl) inputEl.click();
+  };
+
+  const handleDropFiles = async (droppedFiles) => {
+    if (!droppedFiles || droppedFiles.length === 0) return;
+    const paths = droppedFiles
+      .map(f => (window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : f.path))
+      .filter(Boolean);
+
+    if (paths.length === droppedFiles.length && paths.length > 0) {
+      await importPathsToStudio(paths);
+      return;
+    }
+
+    // Fallback upload via FormData
+    setIsImporting(true);
+    try {
+      const formData = new FormData();
+      droppedFiles.forEach(f => formData.append('files', f));
+      const res = await fetch(`${API_BASE}/api/pages/import-upload`, {
+        method: 'POST',
+        body: formData
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.pages && data.pages.length > 0) {
+          setPages(prev => [...prev, ...data.pages]);
+        }
+      }
+    } catch (err) {
+      console.error("Error uploading files to Studio:", err);
+    } finally {
+      setIsImporting(false);
     }
   };
 
@@ -157,10 +236,17 @@ export default function App() {
     setSelectedIds([]);
   };
 
-  // Deletion handlers
+  // Deletion handlers (also clean up backend cache & thumbnails)
   const handleDeleteSelected = () => {
-    setPages(prev => prev.filter(p => !selectedIds.includes(p.id)));
+    if (selectedIds.length === 0) return;
+    const idsToRemove = [...selectedIds];
+    setPages(prev => prev.filter(p => !idsToRemove.includes(p.id)));
     setSelectedIds([]);
+    fetch(`${API_BASE}/api/pages/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page_ids: idsToRemove })
+    }).catch(console.error);
   };
 
   const handleDeleteSingle = (id) => {
@@ -169,6 +255,11 @@ export default function App() {
     if (inspectingPage?.id === id) {
       setInspectingPageId(null);
     }
+    fetch(`${API_BASE}/api/pages/delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ page_ids: [id] })
+    }).catch(console.error);
   };
 
   // Update single page attributes in state (after live adjustments in modal)
@@ -211,14 +302,15 @@ export default function App() {
 
         if (resPath.ok) {
           showModal({
-            title: "Exportación Completada",
-            message: `El documento PDF de alta calidad con ${idsToExport.length} hoja(s) ha sido guardado exitosamente en:\n${chosenPath}`
+            title: t('app.errors.exportSuccessTitle'),
+            message: t('app.errors.exportSuccessMsg', { count: idsToExport.length, path: chosenPath }),
+            savedPath: chosenPath
           });
         } else {
           const err = await resPath.json();
           showModal({
-            title: "Error de Exportación",
-            message: err.detail || "Fallo durante la escritura del archivo PDF."
+            title: t('app.errors.exportErrorTitle'),
+            message: err.detail || t('app.errors.exportErrorDefault')
           });
         }
         return;
@@ -238,7 +330,6 @@ export default function App() {
         const blob = await res.blob();
         const filename = res.headers.get("Content-Disposition")?.split("filename=")[1]?.replace(/"/g, "") || defaultFilename;
         
-        // Use File System Access API if available to ALWAYS prompt the user for exact folder and filename
         if ('showSaveFilePicker' in window) {
           try {
             const fileHandle = await window.showSaveFilePicker({
@@ -270,14 +361,14 @@ export default function App() {
       } else {
         const err = await res.json();
         showModal({
-          title: "Error al Generar PDF",
-          message: err.detail || "Hubo un fallo durante la creación del archivo de salida."
+          title: t('app.errors.pdfGenErrorTitle'),
+          message: err.detail || t('app.errors.pdfGenErrorDefault')
         });
       }
     } catch (err) {
       showModal({
-        title: "Error en la Descarga",
-        message: "No se pudo procesar la descarga del documento PDF."
+        title: t('app.errors.downloadErrorTitle'),
+        message: t('app.errors.downloadErrorMsg')
       });
       console.error(err);
     } finally {
@@ -289,8 +380,8 @@ export default function App() {
   const handleClearSession = () => {
     if (pages.length === 0) return;
     showModal({
-      title: "Limpiar Sesión Activa",
-      message: "¿Estás seguro de que deseas limpiar todas las hojas y comenzar un nuevo reporte digital desde cero?",
+      title: t('app.errors.clearSessionTitle'),
+      message: t('app.errors.clearSessionMsg'),
       type: "confirm",
       onConfirm: async () => {
         setPages([]);
@@ -305,8 +396,53 @@ export default function App() {
     });
   };
 
+  // Global Keyboard Shortcuts in Studio Workspace
+  useEffect(() => {
+    if (activeTab !== 'studio' || inspectingPage || modalState.isOpen) return;
+
+    const handleKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        if (pages.length > 0) {
+          e.preventDefault();
+          setSelectedIds(pages.map(p => p.id));
+        }
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          handleDeleteSelected();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'e' || e.key.toLowerCase() === 's')) {
+        if (pages.length > 0 && !isExporting) {
+          e.preventDefault();
+          handleExportPdf();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeTab, inspectingPage, modalState.isOpen, pages, selectedIds, isExporting]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+      {/* Hidden input for Web/Fallback import into Studio */}
+      <input
+        id="studio-import-input"
+        type="file"
+        multiple
+        accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleDropFiles(Array.from(e.target.files));
+            e.target.value = '';
+          }
+        }}
+      />
+
       {/* Top Application Header / Sketchbook Navigation Bar */}
       <header style={{
         display: 'flex',
@@ -463,6 +599,8 @@ export default function App() {
               setPaperSize={setPaperSize}
               onScan={handleScan}
               isScanning={isScanning}
+              onImport={handleImportClick}
+              isImporting={isImporting}
               onRefreshScanners={fetchScanners}
               pages={pages}
               selectedIds={selectedIds}
@@ -485,6 +623,8 @@ export default function App() {
                 onDeleteSingle={handleDeleteSingle}
                 onInspect={(page) => setInspectingPageId(page.id)}
                 onDragEnd={handleDragEnd}
+                onImport={handleImportClick}
+                onDropFiles={handleDropFiles}
               />
             </div>
 
@@ -516,7 +656,8 @@ export default function App() {
         message={modalState.message}
         type={modalState.type}
         onConfirm={modalState.onConfirm}
-        onClose={() => setModalState({ ...modalState, isOpen: false })}
+        savedPath={modalState.savedPath}
+        onClose={() => setModalState({ ...modalState, isOpen: false, savedPath: null })}
       />
     </div>
   );

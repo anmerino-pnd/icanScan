@@ -9,7 +9,8 @@ import {
   CheckCircle2, 
   RefreshCcw, 
   Sparkles,
-  Sliders
+  Sliders,
+  Upload
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import SketchSelect from './SketchSelect';
@@ -20,6 +21,7 @@ export default function PdfCompressorView({ onShowModal }) {
   const [loading, setLoading] = useState(false);
   const [compressing, setCompressing] = useState(false);
   const [globalMode, setGlobalMode] = useState("drive_25mb");
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
     ? window.location.origin
@@ -41,6 +43,47 @@ export default function PdfCompressorView({ onShowModal }) {
     fetchFiles();
   }, []);
 
+  const registerOrUploadFiles = async (fileList) => {
+    const arr = Array.from(fileList || []).filter(f => f.name?.toLowerCase().endsWith('.pdf'));
+    if (arr.length === 0) return;
+
+    setLoading(true);
+    try {
+      const filePaths = arr
+        .map(f => (window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : f.path))
+        .filter(Boolean);
+
+      if (filePaths.length === arr.length && filePaths.length > 0) {
+        const res = await fetch(`${API_BASE}/api/compress/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file_paths: filePaths })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setFiles(data.files || []);
+        }
+        return;
+      }
+
+      // Fallback FormData upload
+      const formData = new FormData();
+      arr.forEach(f => formData.append('files', f));
+      const res = await fetch(`${API_BASE}/api/compress/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFiles(data.files || []);
+      }
+    } catch (err) {
+      console.error("Error registering/uploading PDFs:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSelectFiles = async () => {
     if (
       (window.electronAPI && window.electronAPI.openFileDialog) ||
@@ -49,7 +92,10 @@ export default function PdfCompressorView({ onShowModal }) {
       const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
       setLoading(true);
       try {
-        const paths = await openFn({ title: 'Seleccionar Documentos PDF para Reducir' });
+        const paths = await openFn({
+          title: t('compressor.openPdfsBtn'),
+          filters: [{ name: 'Documentos PDF', extensions: ['pdf'] }]
+        });
         if (paths && paths.length > 0) {
           const res = await fetch(`${API_BASE}/api/compress/register`, {
             method: 'POST',
@@ -75,37 +121,30 @@ export default function PdfCompressorView({ onShowModal }) {
   const handleWebFileInput = async (e) => {
     const selectedFiles = e.target.files;
     if (!selectedFiles || selectedFiles.length === 0) return;
-
-    setLoading(true);
-    const filePaths = [];
-    for (let i = 0; i < selectedFiles.length; i++) {
-      if (selectedFiles[i].path) {
-        filePaths.push(selectedFiles[i].path);
-      }
-    }
-
-    if (filePaths.length > 0) {
-      try {
-        const res = await fetch(`${API_BASE}/api/compress/register`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ file_paths: filePaths })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setFiles(data.files || []);
-        }
-      } catch (err) {
-        console.error(err);
-      }
-    } else {
-      onShowModal && onShowModal({
-        title: t('compressor.desktopNoticeTitle'),
-        message: t('compressor.desktopNoticeMsg')
-      });
-    }
-    setLoading(false);
+    await registerOrUploadFiles(selectedFiles);
     e.target.value = "";
+  };
+
+  const handleDragOver = (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isDraggingFiles) setIsDraggingFiles(true);
+    }
+  };
+
+  const handleDragLeave = (e) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setIsDraggingFiles(false);
+  };
+
+  const handleDrop = async (e) => {
+    if (e.dataTransfer?.files?.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFiles(false);
+      await registerOrUploadFiles(e.dataTransfer.files);
+    }
   };
 
   const handleCompress = async (targetFileIds) => {
@@ -172,7 +211,11 @@ export default function PdfCompressorView({ onShowModal }) {
             body: JSON.stringify({ source_url: url, target_path: chosenPath })
           });
           if (res.ok) {
-            onShowModal && onShowModal({ title: t('compressor.savedTitle'), message: t('compressor.savedMsg', { path: chosenPath }) });
+            onShowModal && onShowModal({
+              title: t('compressor.savedTitle'),
+              message: t('compressor.savedMsg', { path: chosenPath }),
+              savedPath: chosenPath
+            });
           }
         }
         return;
@@ -218,13 +261,39 @@ export default function PdfCompressorView({ onShowModal }) {
     const processedFiles = files.filter(f => f.compressed_path || f.status === "compressed" || f.original_path);
     if (processedFiles.length === 0) {
       onShowModal && onShowModal({
-        title: "Sin Archivos para ZIP",
-        message: "Por favor selecciona y procesa al menos un documento PDF antes de generar el paquete ZIP."
+        title: t('compressor.noZipTitle'),
+        message: t('compressor.noZipMsg')
       });
       return;
     }
 
     const fileIds = processedFiles.map(f => f.id);
+    const defaultZipName = "Documentos_Drive_Comprimidos.zip";
+
+    // Native Windows Save Dialog support for ZIP
+    const saveFn = window.electronAPI?.saveFileDialog || window.pywebview?.api?.save_file_dialog;
+    if (saveFn) {
+      try {
+        const chosenPath = await saveFn(defaultZipName);
+        if (!chosenPath) return;
+        const res = await fetch(`${API_BASE}/api/compress/save-zip-to-path`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ file_ids: fileIds, target_path: chosenPath })
+        });
+        if (res.ok) {
+          onShowModal && onShowModal({
+            title: t('compressor.zipSavedTitle'),
+            message: t('compressor.zipSavedMsg', { path: chosenPath }),
+            savedPath: chosenPath
+          });
+        }
+        return;
+      } catch (err) {
+        console.error("Error saving ZIP via native dialog:", err);
+      }
+    }
+
     const url = `${API_BASE}/api/compress/download-zip`;
 
     try {
@@ -239,7 +308,7 @@ export default function PdfCompressorView({ onShowModal }) {
         if ('showSaveFilePicker' in window) {
           try {
             const handle = await window.showSaveFilePicker({
-              suggestedName: "Documentos_Drive_Comprimidos.zip",
+              suggestedName: defaultZipName,
               types: [{
                 description: 'Archivo ZIP de Documentos PDF',
                 accept: { 'application/zip': ['.zip'] }
@@ -257,7 +326,7 @@ export default function PdfCompressorView({ onShowModal }) {
         const downloadUrl = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = downloadUrl;
-        a.download = "Documentos_Drive_Comprimidos.zip";
+        a.download = defaultZipName;
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -273,7 +342,23 @@ export default function PdfCompressorView({ onShowModal }) {
   const exceedsCount = files.filter(f => f.exceeds_drive_25mb && (!f.compressed_size_mb || f.compressed_size_mb > 25.0)).length;
 
   return (
-    <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto', padding: '28px 40px', background: 'var(--bg-paper)' }}>
+    <div
+      style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%', overflowY: 'auto', padding: '28px 40px', background: 'var(--bg-paper)', position: 'relative' }}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {isDraggingFiles && (
+        <div className="dropzone-overlay">
+          <div className="dropzone-box">
+            <Upload size={48} color="var(--accent-red)" />
+            <h3 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.8rem', margin: 0 }}>
+              {t('compressor.dropzoneHint')}
+            </h3>
+          </div>
+        </div>
+      )}
+
       <input 
         id="pdf-upload-input" 
         type="file" 
@@ -284,7 +369,7 @@ export default function PdfCompressorView({ onShowModal }) {
       />
 
       {/* Top Banner Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '28px' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '28px', flexWrap: 'wrap', gap: '14px' }}>
         <div>
           <h2 style={{ fontFamily: 'Kalam, cursive', fontSize: '2rem', fontWeight: 700, margin: '0 0 6px 0', color: 'var(--text-primary)' }}>
             {t('compressor.title')}
@@ -309,7 +394,7 @@ export default function PdfCompressorView({ onShowModal }) {
 
       {/* Profile Selector & Metrics Bar */}
       <div className="paper-card" style={{ padding: '20px 26px', marginBottom: '26px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <Sliders size={20} color="var(--accent-red)" />
           <span style={{ fontSize: '1.1rem', fontWeight: 700, fontFamily: 'Kalam, cursive' }}>{t('compressor.modeLabel')}:</span>
           <SketchSelect 
@@ -318,12 +403,13 @@ export default function PdfCompressorView({ onShowModal }) {
             minWidth="320px"
             options={[
               { value: 'drive_25mb', label: t('compressor.modeDrive') },
+              { value: 'medium', label: t('compressor.modeMedium') },
               { value: 'extreme', label: t('compressor.modeExtreme') }
             ]}
           />
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '26px', fontFamily: 'Patrick Hand, cursive' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '26px', fontFamily: 'Patrick Hand, cursive', flexWrap: 'wrap' }}>
           <div>
             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', display: 'block' }}>{t('compressor.totalOriginal')}</span>
             <strong style={{ fontSize: '1.3rem', color: 'var(--text-primary)', fontFamily: 'Kalam, cursive' }}>{totalOriginalMb} MB</strong>
@@ -368,8 +454,11 @@ export default function PdfCompressorView({ onShowModal }) {
             <h3 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.6rem', color: 'var(--text-primary)', margin: '0 0 8px 0' }}>
               {t('compressor.emptyTitle')}
             </h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '1.15rem', maxWidth: '460px', textAlign: 'center', margin: '0 0 24px 0', fontFamily: 'Patrick Hand, cursive' }}>
+            <p style={{ color: 'var(--text-secondary)', fontSize: '1.15rem', maxWidth: '460px', textAlign: 'center', margin: '0 0 16px 0', fontFamily: 'Patrick Hand, cursive' }}>
               {t('compressor.emptyDesc')}
+            </p>
+            <p style={{ color: 'var(--accent-blue)', fontSize: '1rem', margin: '0 0 24px 0', fontFamily: 'Patrick Hand, cursive', fontWeight: 600 }}>
+              ✨ {t('compressor.dropzoneHint')}
             </p>
             <button onClick={handleSelectFiles} className="btn btn-secondary" style={{ padding: '12px 24px' }}>
               <FolderOpen size={18} /> {t('compressor.openPdfsBtn')}
@@ -383,8 +472,8 @@ export default function PdfCompressorView({ onShowModal }) {
             const reductionPct = isCompressed ? Math.round((1 - file.compressed_size_bytes / file.original_size_bytes) * 100) : 0;
 
             return (
-              <div key={file.id} className="paper-card" style={{ padding: '18px 22px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', transform: `rotate(${i % 2 === 0 ? '-0.5deg' : '0.5deg'})` }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: 0 }}>
+              <div key={file.id} className="paper-card" style={{ padding: '18px 22px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px', transform: `rotate(${i % 2 === 0 ? '-0.5deg' : '0.5deg'})`, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flex: 1, minWidth: '240px' }}>
                   <div style={{ width: '46px', height: '46px', borderRadius: 'var(--wobbly-sm)', background: 'var(--bg-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '2px solid var(--border-lead)' }}>
                     <FileText size={24} color="var(--accent-red)" />
                   </div>
@@ -409,7 +498,7 @@ export default function PdfCompressorView({ onShowModal }) {
                 </div>
 
                 {/* Status Badges */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '18px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '18px', flexWrap: 'wrap' }}>
                   {exceeds ? (
                     <span className="stamp-badge" style={{ background: 'rgba(255, 77, 77, 0.15)', color: 'var(--accent-red)', transform: 'rotate(-2deg)' }}>
                       <AlertTriangle size={16} /> {t('compressor.badgeExceeds')}
@@ -459,7 +548,7 @@ export default function PdfCompressorView({ onShowModal }) {
 
       {/* Bottom ZIP Action Bar */}
       {files.length > 0 && (
-        <div className="postit-card" style={{ marginTop: '20px', padding: '18px 26px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transform: 'rotate(0.5deg)' }}>
+        <div className="postit-card" style={{ marginTop: '20px', padding: '18px 26px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transform: 'rotate(0.5deg)', flexWrap: 'wrap', gap: '16px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <Archive size={28} color="var(--accent-blue)" />
             <div>

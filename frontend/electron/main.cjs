@@ -23,7 +23,7 @@ try { if (DIAG_FILE) fs.writeFileSync(DIAG_FILE, ''); } catch (e) { /* ignore */
 process.on('uncaughtException', (err) => diag(`[uncaughtException] ${err && err.stack ? err.stack : err}`));
 process.on('unhandledRejection', (reason) => diag(`[unhandledRejection] ${reason && reason.stack ? reason.stack : reason}`));
 
-const PREFERRED_PORT = 8000;          // stable origin keeps localStorage (language preference) across launches
+const PREFERRED_PORT = 18472;         // dedicated port to avoid collisions with port 8000 (other Python servers)
 const STARTUP_TIMEOUT_MS = 90000;     // cold start on a fresh VM with antivirus scanning can be slow
 const BACKEND_LOG_LIMIT = 64 * 1024;
 
@@ -53,20 +53,48 @@ function appendBackendLog(chunk) {
   if (backendLog.length > BACKEND_LOG_LIMIT) backendLog = backendLog.slice(-BACKEND_LOG_LIMIT);
 }
 
-function isPortFree(port) {
+function isTcpListening(port) {
+  return new Promise((resolve) => {
+    const sock = net.createConnection({ host: '127.0.0.1', port, timeout: 400 });
+    sock.once('connect', () => {
+      sock.destroy();
+      resolve(true);
+    });
+    sock.once('timeout', () => {
+      sock.destroy();
+      resolve(false);
+    });
+    sock.once('error', () => {
+      sock.destroy();
+      resolve(false);
+    });
+  });
+}
+
+function canBindExclusive(port, host) {
   return new Promise((resolve) => {
     const srv = net.createServer();
     srv.once('error', () => resolve(false));
     srv.once('listening', () => srv.close(() => resolve(true)));
-    srv.listen(port, '127.0.0.1');
+    srv.listen({ port, host, exclusive: true });
   });
+}
+
+async function isPortFree(port) {
+  // On Windows, a process bound to 0.0.0.0:port allows another process to bind 127.0.0.1:port,
+  // while hijacking all incoming connections to 127.0.0.1:port!
+  // Always check if any listener accepts a TCP connection first, then verify exclusive bind on 0.0.0.0 and 127.0.0.1.
+  if (await isTcpListening(port)) return false;
+  if (!(await canBindExclusive(port, '0.0.0.0'))) return false;
+  if (!(await canBindExclusive(port, '127.0.0.1'))) return false;
+  return true;
 }
 
 function getEphemeralPort() {
   return new Promise((resolve, reject) => {
     const srv = net.createServer();
     srv.once('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
+    srv.listen({ port: 0, host: '0.0.0.0', exclusive: true }, () => {
       const { port } = srv.address();
       srv.close(() => resolve(port));
     });
@@ -74,8 +102,11 @@ function getEphemeralPort() {
 }
 
 async function pickPort() {
-  if (await isPortFree(PREFERRED_PORT)) return PREFERRED_PORT;
-  diag(`[port] ${PREFERRED_PORT} is busy, using an ephemeral port instead`);
+  const candidates = [PREFERRED_PORT, 18473, 18474, 8000];
+  for (const candidate of candidates) {
+    if (await isPortFree(candidate)) return candidate;
+    diag(`[port] ${candidate} is busy, trying next candidate`);
+  }
   return getEphemeralPort();
 }
 
@@ -86,14 +117,22 @@ function startPythonBackend(port) {
     const backendDir = path.join(process.resourcesPath, 'backend');
     const backendExe = path.join(backendDir, process.platform === 'win32' ? 'icanscan-backend.exe' : 'icanscan-backend');
     const frontendDistPath = path.join(process.resourcesPath, 'frontend_dist');
-    diag(`[backend] exe=${backendExe} exists=${fs.existsSync(backendExe)}`);
+    const safeCwd = app.getPath('temp');
+    diag(`[backend] exe=${backendExe} exists=${fs.existsSync(backendExe)} cwd=${safeCwd}`);
     diag(`[backend] frontend=${frontendDistPath} exists=${fs.existsSync(path.join(frontendDistPath, 'index.html'))}`);
     serverProcess = spawn(backendExe, args, {
-      cwd: backendDir,
+      cwd: safeCwd,
       shell: false,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, FRONTEND_DIST_PATH: frontendDistPath, PYTHONUNBUFFERED: '1', PYTHONIOENCODING: 'utf-8' }
+      env: {
+        ...process.env,
+        FRONTEND_DIST_PATH: frontendDistPath,
+        PYTHONUNBUFFERED: '1',
+        PYTHONIOENCODING: 'utf-8',
+        TEMP: safeCwd,
+        TMP: safeCwd
+      }
     });
   } else {
     const rootDir = path.join(__dirname, '..', '..');
@@ -211,39 +250,67 @@ function createWindow() {
 
 function registerIpc() {
   ipcMain.handle('dialog:saveFile', async (event, suggestedName = 'DocScan_Reporte.pdf') => {
+    const ext = (path.extname(suggestedName || '') || '.pdf').replace('.', '').toLowerCase();
+    const filterMap = {
+      pdf: { name: 'Documento PDF (*.pdf)', extensions: ['pdf'] },
+      zip: { name: 'Archivo comprimido ZIP (*.zip)', extensions: ['zip'] },
+      docx: { name: 'Documento Word (*.docx)', extensions: ['docx'] },
+      xlsx: { name: 'Hoja de cálculo Excel (*.xlsx)', extensions: ['xlsx'] },
+      pptx: { name: 'Presentación PowerPoint (*.pptx)', extensions: ['pptx'] },
+      png: { name: 'Imagen PNG (*.png)', extensions: ['png'] },
+      jpg: { name: 'Imagen JPEG (*.jpg, *.jpeg)', extensions: ['jpg', 'jpeg'] },
+      jpeg: { name: 'Imagen JPEG (*.jpg, *.jpeg)', extensions: ['jpg', 'jpeg'] }
+    };
+    const primaryFilter = filterMap[ext] || filterMap.pdf;
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: 'Guardar Documento PDF de Alta Calidad',
+      title: 'Guardar Archivo — iCanScan Studio',
       defaultPath: suggestedName,
       filters: [
-        { name: 'Documento PDF (*.pdf)', extensions: ['pdf'] },
-        { name: 'Todos los archivos', extensions: ['*'] }
+        primaryFilter,
+        { name: 'Todos los archivos (*.*)', extensions: ['*'] }
       ]
     });
     return result.canceled ? null : result.filePath;
   });
 
   ipcMain.handle('dialog:openFile', async (event, options = {}) => {
+    const props = ['openFile'];
+    if (options.multiSelections !== false) {
+      props.push('multiSelections');
+    }
+    const defaultFilters = [
+      { name: 'Documentos PDF (*.pdf)', extensions: ['pdf'] },
+      { name: 'Todos los archivos (*.*)', extensions: ['*'] }
+    ];
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: options.title || 'Seleccionar Documentos PDF para Reducir',
-      properties: ['openFile', 'multiSelections'],
-      filters: [
-        { name: 'Documentos PDF (*.pdf)', extensions: ['pdf'] },
-        { name: 'Todos los archivos', extensions: ['*'] }
-      ]
+      title: options.title || 'Seleccionar Archivos — iCanScan Studio',
+      properties: props,
+      filters: Array.isArray(options.filters) && options.filters.length > 0 ? options.filters : defaultFilters
     });
     return result.canceled ? [] : result.filePaths;
   });
 
   ipcMain.handle('dialog:openImage', async (event, options = {}) => {
     const result = await dialog.showOpenDialog(mainWindow, {
-      title: options.title || 'Seleccionar Imágenes (PNG/JPG)',
+      title: options.title || 'Seleccionar Imágenes (PNG / JPG)',
       properties: ['openFile', 'multiSelections'],
       filters: [
-        { name: 'Imágenes (*.png, *.jpg, *.jpeg)', extensions: ['png', 'jpg', 'jpeg'] },
-        { name: 'Todos los archivos', extensions: ['*'] }
+        { name: 'Imágenes (*.png, *.jpg, *.jpeg, *.webp, *.bmp)', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] },
+        { name: 'Todos los archivos (*.*)', extensions: ['*'] }
       ]
     });
     return result.canceled ? [] : result.filePaths;
+  });
+
+  ipcMain.handle('shell:openPath', async (event, targetPath) => {
+    if (!targetPath || !fs.existsSync(targetPath)) return 'File not found';
+    return await shell.openPath(targetPath);
+  });
+
+  ipcMain.handle('shell:showItemInFolder', async (event, targetPath) => {
+    if (!targetPath || !fs.existsSync(targetPath)) return false;
+    shell.showItemInFolder(targetPath);
+    return true;
   });
 }
 

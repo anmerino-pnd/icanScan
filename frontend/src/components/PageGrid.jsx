@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   DndContext, 
   closestCenter, 
@@ -10,7 +10,7 @@ import {
   SortableContext, 
   rectSortingStrategy 
 } from '@dnd-kit/sortable';
-import { CheckSquare, FileText, Square, Trash2 } from 'lucide-react';
+import { CheckSquare, FileText, Square, Trash2, FolderOpen, UploadCloud } from 'lucide-react';
 import SortablePageCard from './SortablePageCard';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -23,7 +23,9 @@ export default function PageGrid({
   onDeleteSelected, 
   onDeleteSingle, 
   onInspect,
-  onDragEnd 
+  onDragEnd,
+  onImportClick,
+  onDropFiles
 }) {
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -33,16 +35,52 @@ export default function PageGrid({
     })
   );
   const { t } = useLanguage();
+  const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+
+  const handleFileDragOver = (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!isDraggingFiles) setIsDraggingFiles(true);
+    }
+  };
+
+  const handleFileDragLeave = (e) => {
+    if (e.currentTarget.contains(e.relatedTarget)) return;
+    setIsDraggingFiles(false);
+  };
+
+  const handleFileDrop = (e) => {
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFiles(false);
+      onDropFiles && onDropFiles(e.dataTransfer.files);
+    }
+  };
 
   if (!pages || pages.length === 0) {
     return (
-      <div className="page-grid-empty-container">
+      <div 
+        className="page-grid-empty-container"
+        style={{ position: 'relative' }}
+        onDragOver={handleFileDragOver}
+        onDragLeave={handleFileDragLeave}
+        onDrop={handleFileDrop}
+      >
+        {isDraggingFiles && (
+          <div className="dropzone-overlay">
+            <UploadCloud size={56} color="var(--accent-red)" />
+            <h3 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.7rem', margin: 0 }}>{t('grid.dropActive')}</h3>
+          </div>
+        )}
         <div className="postit-card" style={{ 
-          maxWidth: '480px',
+          maxWidth: '500px',
           padding: '36px 28px',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
+          textAlign: 'center',
           transform: 'rotate(-1deg)',
           margin: 'auto'
         }}>
@@ -62,9 +100,22 @@ export default function PageGrid({
             <FileText size={36} color="var(--accent-red)" />
           </div>
           <h2 style={{ fontSize: '1.7rem', marginBottom: '10px', fontFamily: 'Kalam, cursive' }}>{t('grid.emptyTitle')}</h2>
-          <p style={{ color: 'var(--text-primary)', fontSize: '1.1rem', lineHeight: 1.6, fontFamily: 'Patrick Hand, cursive' }}>
+          <p style={{ color: 'var(--text-primary)', fontSize: '1.1rem', lineHeight: 1.6, fontFamily: 'Patrick Hand, cursive', marginBottom: '18px' }}>
             {t('grid.emptyBody')}
           </p>
+          {onImportClick && (
+            <button
+              onClick={onImportClick}
+              className="btn btn-secondary"
+              style={{ padding: '10px 20px', fontSize: '1.05rem', background: '#ffffff', marginBottom: '10px' }}
+            >
+              <FolderOpen size={18} color="var(--accent-blue)" />
+              {t('scanner.importBtn')}
+            </button>
+          )}
+          <span style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', fontFamily: 'Patrick Hand, cursive' }}>
+            {t('grid.dropHint')}
+          </span>
         </div>
       </div>
     );
@@ -73,7 +124,20 @@ export default function PageGrid({
   const allSelected = pages.length > 0 && selectedIds.length === pages.length;
 
   return (
-    <div className="page-grid-container">
+    <div 
+      className="page-grid-container"
+      style={{ position: 'relative' }}
+      onDragOver={handleFileDragOver}
+      onDragLeave={handleFileDragLeave}
+      onDrop={handleFileDrop}
+    >
+      {isDraggingFiles && (
+        <div className="dropzone-overlay">
+          <UploadCloud size={56} color="var(--accent-red)" />
+          <h3 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.7rem', margin: 0 }}>{t('grid.dropActive')}</h3>
+        </div>
+      )}
+
       {/* Top Bulk Action Bar */}
       <div className="paper-card page-grid-topbar" style={{ 
         display: 'flex', 
@@ -85,7 +149,7 @@ export default function PageGrid({
         marginBottom: '10px',
         flexShrink: 0
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flexWrap: 'wrap' }}>
           <button 
             onClick={allSelected ? onDeselectAll : onSelectAll}
             className="btn btn-secondary" 
@@ -100,19 +164,24 @@ export default function PageGrid({
           </span>
         </div>
 
-        {selectedIds.length > 0 && (
-          <button 
-            onClick={onDeleteSelected}
-            className="btn btn-danger" 
-            style={{ padding: '7px 14px', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-          >
-            <span className="icon-centered"><Trash2 size={16} /></span>
-            {t('grid.deleteSelected')} ({selectedIds.length})
-          </button>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)', fontFamily: 'Patrick Hand, cursive' }}>
+            {t('grid.shortcutHint')}
+          </span>
+          {selectedIds.length > 0 && (
+            <button 
+              onClick={onDeleteSelected}
+              className="btn btn-danger" 
+              style={{ padding: '7px 14px', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+            >
+              <span className="icon-centered"><Trash2 size={16} /></span>
+              {t('grid.deleteSelected')} ({selectedIds.length})
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* Grid of Sortable Cards (Only this area scrolls when scanning 50 sheets!) */}
+      {/* Grid of Sortable Cards */}
       <div className="thumbnails-scroll-area">
         <DndContext 
           sensors={sensors} 

@@ -1,13 +1,14 @@
-# Doc Scan PDF Scanner (icanScan)
+# iCanScan Studio (v1.3.0)
 
+[![Version](https://img.shields.io/badge/Version-1.3.0-ff4d4d?style=for-the-badge)](https://github.com/anmerino-pnd/icanScan)
 [![Electron](https://img.shields.io/badge/Electron-43.1.1-2B2E3A?style=for-the-badge&logo=electron&logoColor=9FEAF9)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.2.7-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.139.2-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Python](https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
-[![Vite](https://img.shields.io/badge/Vite-8.1.1-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.1.5-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 
-A high-performance, multi-process desktop and web application designed for professional document scanning, live image adjustments, drag-and-drop page organization, and advanced PDF compression. Built specifically for Windows desktop environments using an isolated Python/FastAPI backend and a modern React 19/Electron interface.
+A high-performance, 100% offline, privacy-first desktop application for professional document scanning, live optical image adjustments, drag-and-drop page organization, bidirectional Office conversions (`PDF ↔ Word / Excel / PowerPoint`), and smart PDF compression. Engineered for Windows 10/11 (Microsoft Store MSIX/AppX & standalone desktop) using an isolated Python/FastAPI processing engine and a responsive React 19 + Electron sketchbook interface.
 
 ---
 
@@ -15,127 +16,141 @@ A high-performance, multi-process desktop and web application designed for profe
 
 - [Overview](#overview)
 - [Architecture](#architecture)
-- [Key Features](#key-features)
+- [Key Features (v1.3.0)](#key-features-v130)
 - [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
 - [Usage Instructions](#usage-instructions)
+- [Building & Installing the Microsoft Store MSIX/AppX Package](#building--installing-the-microsoft-store-msixappx-package)
 - [API Reference](#api-reference)
-- [Troubleshooting](#troubleshooting)
-- [Contributing](#contributing)
+- [Privacy Policy](#privacy-policy)
 - [License](#license)
 
 ---
 
 ## Overview
 
-**Doc Scan PDF Scanner (icanScan)** solves common bottlenecks in heavy document workflows by separating the user interface from hardware-intensive operations. Traditional desktop scanners often freeze the UI during high-DPI scans or complex PDF compression tasks. 
+**iCanScan Studio** eliminates subscription paywalls and UI bottlenecks in heavy document workflows by decoupling the user interface from hardware-intensive operations.
 
-By running the UI inside an **Electron/React 19** renderer process and executing heavy image manipulation, WIA hardware communication, and PDF generation inside an isolated **Python FastAPI (Uvicorn)** background process, `icanScan` ensures zero UI freezing, high responsiveness, and reliable memory management.
+By running the UI inside an **Electron 43 / React 19** renderer process and executing heavy image manipulation, Windows WIA hardware communication, Office conversions, and PDF compilation inside an isolated **Python FastAPI (Uvicorn)** background sidecar process, `iCanScan Studio` guarantees 60 FPS UI responsiveness, zero cloud uploads, and deterministic memory management.
 
 ---
 
 ## Architecture
 
-The application operates using a multi-process architecture communicating via local HTTP endpoints and Inter-Process Communication (IPC):
+The application operates using a multi-process sidecar architecture communicating via local HTTP endpoints and Electron Inter-Process Communication (IPC):
 
 ```
 +---------------------------------------------------------------------------------+
 |                               ELECTRON MAIN PROCESS                              |
-|  - Spawns Uvicorn Subprocess via `python -m uvicorn`                            |
-|  - Manages Native Windows Dialogs (Save As / Open File)                         |
-|  - Monitors Port 8000 Readiness & Lifecycle Management                           |
+|  - Spawns frozen `icanscan-backend.exe` sidecar (with safe %TEMP% cwd)          |
+|  - Collision-free port negotiation (Port 18472 + exclusive 0.0.0.0/127.0.0.1)   |
+|  - Native Windows File Dialogs (dynamic extension filters) & OS Shell Actions   |
 +----------------------------------------+----------------------------------------+
                                          |
             +----------------------------+----------------------------+
-            | IPC / Native Bridge                                     | Local HTTP (127.0.0.1:8000)
+            | IPC / Preload Bridge                                    | Local HTTP (127.0.0.1:18472)
             v                                                         v
 +----------------------------------------+       +----------------------------------------+
 |          ELECTRON RENDERER             |       |        PYTHON FASTAPI BACKEND          |
 |                                        |       |                                        |
-|  - React 19 + Vite Single Page App     |       |  - Windows WIA Hardware Integration    |
-|  - Drag-and-Drop (@dnd-kit)            |       |  - Pillow Image Adjustments            |
-|  - Real-Time Preview & Workspace UI    |       |  - PyMuPDF / img2pdf Processing        |
+|  - React 19 + Vite 8 Single Page App   |       |  - Windows WIA Hardware Integration    |
+|  - 100% Offline Sketchbook Typography  |       |  - Pillow / OpenCV Optical Adjustments |
+|  - Native Drag & Drop + @dnd-kit       |       |  - PyMuPDF / pikepdf / img2pdf Engine  |
+|  - GPU-Accelerated Optical Studio      |       |  - Bidirectional Office Conversions    |
 +----------------------------------------+       +----------------------------------------+
                                                                       |
                                                                       v
                                                  +----------------------------------------+
-                                                 |         LOCAL FILESYSTEM CACHE         |
-                                                 |   (.scans_cache / Original & Processed)|
+                                                 |       LOCAL APPDATA WORKSPACE          |
+                                                 |  (%LOCALAPPDATA%\iCanScan\scans_cache) |
                                                  +----------------------------------------+
 ```
 
 ---
 
-## Key Features
+## Key Features (v1.3.0)
 
-- **v1.2.0 Desktop Application Viewport System (`100vh`):** Native desktop-first layout architecture fitting 100% within the viewport height. Consolidates scanner setup, page addition, notebook metrics, quality options, clear session, and **Export All to PDF** into an organized 380px left sidebar, leaving the right workspace 100% dedicated to full-height page thumbnail grid management.
-- **Artisanal Hand-Drawn / Sketchbook Interface:** Distinctive cut-paper and sketchbook aesthetic (`#fdfbf7` warm dotted paper background, organic wobbly borders, solid offset shadows, tape and tack decorations) powered by authentic handwritten typography (`Kalam` for headers/stamps and `Patrick Hand` for readable body text).
-- **Responsive Overlapping Folder Navigation Tabs:** Connected folder tab navigation header that maintains seamless visual alignment across screen resolutions, featuring responsive collapse to centered icons (`Layers`, `Archive`, `Wrench`) on compact viewports to prevent wrapping or broken layouts.
-- **Instant GPU-Accelerated Optical Studio with Smooth Transitions:** Dual-engine preview studio applying real-time browser GPU hardware filters (`brightness`, `contrast`, `rotation`, and `B&W binarization threshold`) at 60 FPS without UI block or network delay. Features a completely flicker-free navigation system using LQIP (Low Quality Image Placeholders) and native `key` remounting, plus full manual Zoom, Pan, and auto-Fit scaling with native CSS scrolling.
-- **Interactive Visual Page Preview Engine in PDF Tools:** Real-time mini-photograph page previews rendered across all PDF tools:
-  - **Extract PDF Pages to Images:** Live thumbnail gallery rendering exact pages matching range specifications (e.g., `1, 3, 5-9, 10` or `"todas"` / `"all"`) before extraction to PNG (Lossless) or JPG (150–600 DPI) with ZIP archiving.
-  - **Multi-Range PDF Split & Extraction:** Visual split group cards rendering thumbnail page strips for each generated output PDF file (e.g., `Document_pages_1-3.pdf`, `Document_pages_4.pdf`, `Document_pages_5-10.pdf`).
-  - **Images to PDF Union:** Interactive image grid with order index badges, reordering handles, and preview thumbnails.
-  - **Merge / Combine Multiple PDFs:** Comprehensive document cards featuring horizontal scrollable page thumbnail strips for every loaded PDF file.
-  - **Reorder & Rotate PDF Pages:** Full visual page grid with 90° rotation badges and drag-and-drop reordering.
-- **Complete i18n & Dynamic Language Synchronization:** 100% UI language parity (including all PDF tools and Drive Compression views) with instant language toggle (`Español / ES` ↔ `English / EN`), dynamically converting range defaults (e.g. `"todas"` ↔ `"all"`) and sub-tool headings without losing active user inputs.
-- **Precision Centered Icons & Styled Drilldown System:** Standardized flex container centering across all vector icons and hand-drawn drilldown action buttons (`.btn-secondary`, `.paper-card`, `.stamp-badge`), decoupled from micro-interactions to prevent CSS layout teleportation on hover/active states.
-- **High-Performance PyMuPDF Thumbnail Caching:** Fast in-memory hash caching for rendered 100 DPI page thumbnails, enabling sub-10ms preview updates when modifying page range parameters.
-- **Hardened Local API & Path Bounds Protection:** Strict filesystem path traversal prevention (`os.path.commonpath`) on local file download and save endpoints, securing user assets while providing seamless native desktop integration.
-- **Hardware Scanner Integration (WIA):** Direct communication with Windows Image Acquisition (WIA) hardware scanners via `pywin32`. Supports dynamic DPI selection (150, 300, 600 DPI), custom color profiles (Color, Grayscale, Black & White), and standard paper sizes (Letter, Legal, A4).
-- **Interactive Page Management:** Intuitive drag-and-drop workspace built on `@dnd-kit/sortable`, allowing rapid reordering, selection, custom `.wobbly-checkbox` toggling, and selective deletion of pages before compilation.
-- **Lossless & Target-Size PDF Export:** High-fidelity PDF generation using `img2pdf` and `PyMuPDF`. Includes specialized compression profiles such as **Drive 25MB Mode** specifically tuned for email attachments and cloud storage limits.
-- **Native Desktop Integration:** Seamless native Windows file dialogs triggered through Electron IPC and `pywebview`, providing intuitive "Open" and "Save As" workflows for PDFs and images.
+- **Scan + Import Hybrid Desk (`v1.3.0`):** In addition to capturing from physical WIA scanners, users can now **import existing PDFs and images (`.pdf`, `.png`, `.jpg`, `.webp`, `.bmp`)** directly onto the scanning table to rotate, crop/adjust brightness/contrast, apply B&W laser thresholding, reorder sheets, and export unified PDFs.
+- **Universal Native Drag & Drop (`v1.3.0`):** Drag and drop files directly from Windows Explorer into the **Scanning Table**, **Drive 25MB Compressor**, or any active **PDF/Office Tool** powered by Electron's `webUtils.getPathForFile`.
+- **Quick Post-Save Shell Actions (`v1.3.0`):** Every save confirmation modal now includes instant **"Open File"** and **"Show in Explorer"** buttons alongside dynamic native Save As extension filters (`.pdf`, `.zip`, `.docx`, `.xlsx`, `.pptx`, `.png`, `.jpg`).
+- **Keyboard-Driven Productivity (`v1.3.0`):** Full keyboard shortcut support in the workspace (`Ctrl+A` to select all sheets, `Delete`/`Backspace` to remove selected sheets, `Ctrl+E`/`Ctrl+S` to export PDF, `←`/`→` to navigate sheets in the Optical Studio, and `Escape` to close modals).
+- **100% Offline Sketchbook Aesthetic (`v1.3.0`):** Warm dotted-paper palette (`#fdfbf7`), organic hand-drawn borders, tape/tack accents, and locally bundled `.woff2` fonts (`Kalam` and `Patrick Hand`) for zero external network requests.
+- **Instant GPU-Accelerated Optical Studio:** Real-time browser GPU filters (`brightness`, `contrast`, `rotation`, and `B&W binarization threshold`) at 60 FPS with LQIP (Low Quality Image Placeholder) preloading, automatic rotated dimension tracking, and Fit-to-Screen scaling.
+- **8-in-1 PDF & Office Toolkit with Interactive Visual Previews:**
+  1. **Reorder & Rotate PDF Pages:** Drag-and-drop page cards with 90° rotation badges and high-res Lightbox inspection.
+  2. **PDF ↔ Word (`.docx`):** Bidirectional conversion with table/paragraph structure preservation.
+  3. **PDF ↔ Excel (`.xlsx`):** Automatic table detection and multi-sheet spreadsheet generation.
+  4. **PDF ↔ PowerPoint (`.pptx`):** High-resolution widescreen slide deck conversion.
+  5. **Extract PDF Pages to Images:** Interactive thumbnail gallery where **clicking any page thumbnail toggles its selection** in real time before exporting to lossless PNG or JPG (`150`, `300`, `600` DPI) inside a `.zip` bundle.
+  6. **Images to PDF Union:** Real-time photo thumbnail previews with drag-and-drop sequence ordering.
+  7. **Multi-Range PDF Split:** Live visual grouping cards showing exact page strips for each custom range (`1-3, 4, 5-10`).
+  8. **Merge / Combine Multiple PDFs:** Document cards featuring horizontal scrollable page thumbnail strips.
+- **Smart PDF Compressor (Drive 25MB / Balanced / Extreme):** Batch PDF compression with real-time original vs. compressed size metrics, Drive `< 25 MB` status stamps, and native `.zip` archive export.
+- **Complete Bilingual i18n (`ES` ↔ `EN`):** Instant language switching across every view, modal, and tool without losing active session state.
 
 ---
 
 ## Technology Stack
 
 ### Core & Backend
-- **Python 3.10+**: Core backend runtime.
-- **FastAPI & Uvicorn**: High-performance asynchronous REST API server (`127.0.0.1:8000`).
-- **uv**: Fast Python package and virtual environment manager.
-- **PyMuPDF (fitz) & img2pdf**: Document parsing, rasterization, and lossless PDF compilation.
-- **Pillow**: Raster image processing and adjustment pipeline.
-- **pywin32**: Windows COM bridge for WIA scanner driver control.
-- **pywebview**: Standalone native window fallback mode.
+- **Python 3.10+ & FastAPI / Uvicorn**: High-performance REST API sidecar (`127.0.0.1:18472`).
+- **PyInstaller 6**: Frozen `--onedir` standalone backend executable (`icanscan-backend.exe`) optimized for instant cold start inside MSIX containers.
+- **PyMuPDF (`fitz`), `pikepdf` & `img2pdf`**: PDF parsing, rasterization, compression, and lossless compilation.
+- **Pillow & OpenCV (`cv2`)**: Raster image manipulation, adaptive thresholding, and thumbnail generation.
+- **`pdf2docx`, `python-docx`, `openpyxl`, `python-pptx`**: Offline Office document conversion engines.
+- **`pywin32`**: Windows COM bridge for WIA hardware scanner drivers and Office automation.
 
 ### Frontend & Desktop
-- **React 19 & Vite 8**: Modern, ultra-fast frontend rendering and build toolchain.
-- **Electron 43**: Desktop wrapper for window lifecycle management and native OS capabilities.
-- **@dnd-kit**: Accessible, performant drag-and-drop sorting library.
-- **Lucide React**: Clean, consistent vector iconography.
-- **Oxlint**: High-speed JavaScript/TypeScript linter.
+- **React 19 & Vite 8**: Fast UI rendering and production bundling.
+- **Electron 43 & `electron-builder`**: Native desktop shell, IPC bridge, and Windows AppX/MSIX packaging.
+- **`@dnd-kit`**: Performant drag-and-drop sorting for pages and documents.
+- **Lucide React**: Crisp vector iconography.
 
 ---
 
 ## Project Structure
 
-```
+```text
 icanScan/
-├── .scans_cache/                  # Runtime cache for original and processed scan images
-├── frontend/                      # React 19 + Vite + Electron frontend project
-│   ├── electron/                  # Electron main process and preload scripts
-│   │   ├── main.cjs               # Main process: lifecycle, subprocess spawning, IPC handlers
-│   │   └── preload.cjs            # Context bridge for secure native dialog invocation
-│   ├── public/                    # Static assets
-│   ├── src/                       # React components, state, and UI styling
-│   │   └── components/            # UI components (`ScannerControls`, `PageGrid`, `PdfToolsView`, etc.)
-│   ├── package.json               # Frontend dependencies and scripts
+├── assets/                        # Brand icons and store screenshots
+│   ├── icons/                     # Master .ico, .png, and .ttf assets
+│   └── screenshots/               # Store listing visual assets
+├── docs/                          # Extended documentation and articles
+│   └── MEDIUM_ARTICLE.md          # Medium publication draft
+├── frontend/                      # React 19 + Vite + Electron project
+│   ├── electron/                  # Electron main process, preload, and AppX visual assets
+│   │   ├── appx/                  # Microsoft Store tile & splash assets
+│   │   ├── loading.html           # Instant branded startup splash screen
+│   │   ├── main.cjs               # Main process: sidecar lifecycle, port check, IPC handlers
+│   │   └── preload.cjs            # Context bridge for dialogs, shell, and Drag & Drop paths
+│   ├── public/
+│   │   └── fonts/                 # Locally bundled Kalam & Patrick Hand (.woff2) fonts
+│   ├── src/                       # React components, i18n context, and CSS design system
+│   │   ├── components/            # Studio, Compressor, PDF Tools, and Modal components
+│   │   └── i18n/                  # Complete ES/EN translation dictionaries
+│   ├── package.json               # Frontend dependencies and electron-builder config
 │   └── vite.config.js             # Vite bundler configuration
+├── scripts/                       # Automation, launcher, and MSIX packaging scripts
+│   ├── build_and_sign_msix.ps1    # Full pipeline: icons -> PyInstaller -> Vite -> AppX/MSIX -> sign
+│   ├── install_local_msix.ps1     # Enables Windows sideloading policy, trusts cert, installs MSIX
+│   ├── generate_appx_icons.ps1    # Generates Microsoft Store tile assets from master icon
+│   ├── Iniciar_IcanScan_Como_App.bat          # Windows quick-launcher from source
+│   ├── Crear_Acceso_Directo_En_Escritorio.bat # Creates desktop shortcut for source mode
+│   └── Iniciar_IcanScan_Linux_Mac.sh          # Linux & macOS quick-launcher from source
 ├── src/
-│   └── icanscan/                  # Python backend package
-│       ├── __init__.py            # Package initialization
-│       ├── main.py                # FastAPI endpoints, CORS, static mounting, server entry point
-│       ├── scanner_wia.py         # Hardware scanner interfacing via Windows Image Acquisition
-│       ├── image_processor.py     # Image manipulation, adjustments, and PDF conversion
-│       ├── pdf_compressor.py      # Batch PDF compression engine and ZIP archiver
-│       └── pdf_tools.py           # Advanced PDF page extraction, union, and multi-range split suite
-├── Iniciar_IcanScan_Como_App.bat  # Quick-launch Windows batch script with error trapping
-├── pyproject.toml                 # Python package metadata and dependencies
-├── uv.lock                        # Exact dependency lockfile for Python environment
+│   └── icanscan/                  # Python FastAPI backend package
+│       ├── main.py                # FastAPI routes, session/cache management, static serving
+│       ├── scanner_wia.py         # Windows Image Acquisition (WIA) hardware driver interface
+│       ├── image_processor.py     # Optical adjustments, thumbnails, and lossless PDF export
+│       ├── pdf_compressor.py      # Multi-profile PDF compression engine and ZIP bundler
+│       └── pdf_tools.py           # 8-in-1 PDF & Office conversion/manipulation suite
+├── backend_entry.py               # Standalone PyInstaller entry point with parent-PID watchdog
+├── icanscan_backend.spec          # PyInstaller build specification (MSIX-hardened & slimmed)
+├── PRIVACY_POLICY.md              # Bilingual (ES/EN) Microsoft Store Privacy Policy
+├── pyproject.toml                 # Python project metadata (v1.3.0) and dependencies
+├── uv.lock                        # Deterministic Python lockfile
 ├── LICENSE                        # Apache License 2.0
 └── README.md                      # Project documentation
 ```
@@ -144,12 +159,10 @@ icanScan/
 
 ## Prerequisites
 
-Before installing and running the application, ensure the following requirements are met:
-
-1. **Operating System:** Microsoft Windows 10 or Windows 11 (required for WIA hardware scanner drivers and COM interfaces).
-2. **Python:** Version **3.10** or higher installed and accessible in system PATH.
-3. **Node.js:** Version **20.x** or higher installed along with `npm`.
-4. **uv Package Manager:** Installed globally for Python environment management (`pip install uv` or via standalone installer).
+1. **Operating System:** Windows 10 (build 17763+) or Windows 11 (recommended for WIA hardware scanners and MSIX packaging). Linux and macOS are supported when running from source.
+2. **Python:** Version **3.10+** installed.
+3. **Node.js:** Version **20.x+** with `npm`.
+4. **`uv` Package Manager:** Installed globally (`pip install uv` or via official installer).
 
 ---
 
@@ -158,21 +171,17 @@ Before installing and running the application, ensure the following requirements
 ### 1. Clone the Repository
 
 ```bash
-git clone https://github.com/angelmerino/icanScan.git
+git clone https://github.com/anmerino-pnd/icanScan.git
 cd icanScan
 ```
 
-### 2. Initialize Python Environment
-
-Use `uv` to synchronize dependencies and build the isolated virtual environment:
+### 2. Synchronize Python Environment
 
 ```bash
 uv sync
 ```
 
 ### 3. Install Frontend Dependencies
-
-Navigate to the `frontend` directory and install the Node.js packages:
 
 ```bash
 cd frontend
@@ -182,56 +191,24 @@ cd ..
 
 ---
 
-## Usage Instructions (Multi-Platform Guide)
+## Usage Instructions
 
-`iCanScan Studio` is designed to run natively across major operating systems. Depending on your platform, choose the appropriate workflow below:
+### Option A: Launch Desktop App from Source
 
-### Method 1: Desktop Application Mode (Recommended)
+- **Windows:** Run `scripts\Iniciar_IcanScan_Como_App.bat` (or `cd frontend && npm run app`).
+- **Linux / macOS:**
+  ```bash
+  chmod +x scripts/Iniciar_IcanScan_Linux_Mac.sh
+  ./scripts/Iniciar_IcanScan_Linux_Mac.sh
+  ```
 
-#### 🪟 For Windows Users
-Windows users have two ways to run the application:
-1. **Direct App Download (Microsoft Store / Packaged App):** If downloading from the **Microsoft Store** or via the pre-built `.appx` package, simply install and launch `iCanScan Studio` directly. No manual dependencies or command-line steps are required.
-2. **From Source (Cloned Repository):** If you cloned the git repository (`git clone https://github.com/anmerino-pnd/icanScan.git`), double-click the provided Windows batch launcher in the root directory:
-   ```
-   Iniciar_IcanScan_Como_App.bat
-   ```
-   *Note: This script automatically syncs your `uv` Python environment, starts the backend, and launches the Electron desktop app.*
+### Option B: Development Mode with Hot Reload
 
-#### 🐧 / 🍏 For Linux & macOS Users
-If you are running on **Linux (Ubuntu, Debian, Fedora, Arch, etc.)** or **macOS (Apple Silicon M1/M2/M3 or Intel)**, you can run the full suite directly from the cloned repository. 
-*(Note: Physical WIA scanner driver support is Windows-exclusive. On Linux/macOS, the app automatically activates the **High-Fidelity Virtual Scanner Simulator** along with the complete **PDF & Image Extraction Suite**, **Drive 25MB Compressor**, **Page Splitter/Merger**, and **Inspection Studio**).*
-
-1. Clone the repository and navigate into the project folder:
+1. Start the FastAPI server in one terminal:
    ```bash
-   git clone https://github.com/anmerino-pnd/icanScan.git
-   cd icanScan
+   uv run python -m uvicorn icanscan.main:app --host 127.0.0.1 --port 8000 --reload
    ```
-2. Make the launcher script executable and run it:
-   ```bash
-   chmod +x Iniciar_IcanScan_Linux_Mac.sh
-   ./Iniciar_IcanScan_Linux_Mac.sh
-   ```
-   *Note: Or manually via command line: `cd frontend && npm run app`.*
-
-### Method 2: Standalone API Server Mode
-
-If you wish to run only the REST API server (useful for headless operations, web debugging, or custom clients):
-
-```bash
-uv run uvicorn icanscan.main:app --host 127.0.0.1 --port 8000
-```
-Once running, interactive Swagger API documentation is available at:
-`http://127.0.0.1:8000/docs`
-
-### Method 3: Development Mode with Live Reload
-
-For active development on the React UI with hot module replacement (HMR):
-
-1. Start the Python backend in a terminal:
-   ```bash
-   uv run -m uvicorn icanscan.main:app --host 127.0.0.1 --port 8000 --reload
-   ```
-2. Open a separate terminal, navigate to the frontend directory, and start the Vite dev server:
+2. Start the Vite dev server in a second terminal:
    ```bash
    cd frontend
    npm run dev
@@ -239,69 +216,63 @@ For active development on the React UI with hot module replacement (HMR):
 
 ---
 
-## API Reference
+## Building & Installing the Microsoft Store MSIX/AppX Package
 
-The FastAPI backend exposes the following REST endpoints:
+`iCanScan Studio` includes a complete, reproducible PowerShell pipeline in `scripts/` to build, validate, sign, and locally install the Microsoft Store `.appx` / `.msix` package:
+
+1. **Build and Sign the Store Package (`v1.3.0`):**
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\build_and_sign_msix.ps1
+   ```
+   This script:
+   - Generates compliant Store tile assets in `frontend/electron/appx/` (excluding `BadgeLogo.png` so `<uap:LockScreen>` is never injected without background tasks).
+   - Freezes the Python backend (`icanscan_backend.spec`) into `dist-backend/icanscan-backend/`.
+   - Compiles the React production bundle (`frontend/dist`) and packages `frontend/dist-app/iCanScan Studio 1.3.0.appx` and `.msix`.
+   - Validates `AppxManifest.xml` and signs the package with `signtool.exe`.
+
+2. **Install Locally on Windows (`Add-AppxPackage`):**
+   Run in an **Administrator PowerShell** window:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\install_local_msix.ps1
+   ```
+
+---
+
+## API Reference
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/scanners` | Returns a list of connected physical WIA scanning devices. |
-| `POST` | `/api/scan` | Triggers a scan job with specified parameters (DPI, color mode, paper size). |
-| `POST` | `/api/pages/{page_id}/adjust` | Applies non-destructive adjustments (rotation, brightness, contrast, B&W filter). |
-| `POST` | `/api/pages/delete` | Removes specified pages and their cached assets from the disk. |
-| `POST` | `/api/export/pdf` | Compiles selected pages into a lossless or compressed PDF document. |
-| `POST` | `/api/export/save-to-path` | Exports PDF directly to a target absolute filesystem path. |
-| `POST` | `/api/tools/pdf-info` | Returns page count, filename, and size metadata of a target PDF document. |
-| `POST` | `/api/tools/upload-temp` | Accepts multipart form uploads for PDF/Image processing when native paths are restricted. |
-| `POST` | `/api/tools/extract-images` | Extracts specific PDF page ranges to high-res PNG or JPG images at target DPI (`150`, `300`, `600`). |
-| `POST` | `/api/tools/images-to-pdf` | Concatenates multiple uploaded PNG/JPG images into a single unified PDF. |
-| `POST` | `/api/tools/split-pdf` | Splits a document into multiple independent PDF files based on comma-separated range specifications (`1-3, 4, 5-10`). |
-| `POST` | `/api/tools/merge-pdfs` | Merges multiple selected PDF files into a single continuous PDF document with custom ordering. |
-| `GET` | `/api/tools/download/{task_id}/{filename}` | Streams individual tool outputs (`.pdf` / `.png` / `.jpg`) or generated `.zip` packages. |
-| `POST` | `/api/compress/register` | Registers existing PDF files for the compression pipeline. |
-| `POST` | `/api/compress/process` | Executes PDF compression based on target profiles (e.g., `drive_25mb`). |
-| `GET` | `/api/compress/download/{id}` | Streams the processed compressed PDF file. |
-| `POST` | `/api/compress/download-zip` | Bundles and downloads multiple compressed PDFs as a `.zip` archive. |
-| `POST` | `/api/session/clear` | Clears all temporary image and PDF files from `.scans_cache`. |
+| `GET` | `/api/health` | Readiness probe checked by the Electron main process on startup. |
+| `GET` | `/api/scanners` | Lists connected physical WIA scanners + Virtual High-Fidelity Simulator. |
+| `POST` | `/api/scan` | Captures a page from the selected scanner (`dpi`, `color_mode`, `paper_size`). |
+| `POST` | `/api/pages/import` | Imports local PDFs or images directly onto the Studio scanning table. |
+| `POST` | `/api/pages/import-upload` | Fallback multipart upload for importing PDFs/images into Studio. |
+| `POST` | `/api/pages/{page_id}/adjust` | Applies rotation, brightness, contrast, and B&W threshold; returns updated dimensions. |
+| `POST` | `/api/pages/delete` | Deletes specified pages and their `_original`, `_processed`, and `_thumb` cache files. |
+| `POST` | `/api/export/save-to-path` | Compiles and writes the output PDF directly to a chosen native filesystem path. |
+| `POST` | `/api/compress/register` | Registers local PDF files in the compression workspace. |
+| `POST` | `/api/compress/process` | Compresses PDFs using `drive_25mb`, `medium`, or `extreme` profiles. |
+| `POST` | `/api/compress/save-zip-to-path` | Saves compressed PDFs as a `.zip` archive directly to a native path. |
+| `POST` | `/api/tools/pdf-thumbnails` | Renders fast cached 100 DPI page thumbnails for PDF preview strips. |
+| `POST` | `/api/tools/image-thumbnails` | Generates cached preview thumbnails for local images in *Images to PDF*. |
+| `POST` | `/api/tools/reorder-rotate-pdf` | Saves a PDF with custom page ordering, per-page rotation, and deletions. |
+| `POST` | `/api/tools/convert-format` | Bidirectional conversions: `pdf_to_word`, `word_to_pdf`, `pdf_to_excel`, `excel_to_pdf`, `pdf_to_pptx`, `pptx_to_pdf`. |
+| `POST` | `/api/tools/extract-images` | Extracts selected PDF pages to PNG/JPG (`150`/`300`/`600` DPI) packaged in a `.zip`. |
+| `POST` | `/api/tools/images-to-pdf` | Combines multiple images into a single PDF in the user's chosen sequence. |
+| `POST` | `/api/tools/split-pdf` | Splits a PDF into multiple documents by custom page ranges (`1-3, 4, 5-10`). |
+| `POST` | `/api/tools/merge-pdfs` | Merges multiple PDF documents into a single file. |
 
 ---
 
-## Troubleshooting
+## Privacy Policy
 
-### 1. Uvicorn Startup Failure (`uv trampoline failed to canonicalize script path`)
-If launching Uvicorn directly throws a canonicalization error on Windows, this is caused by absolute path mismatches in the virtual environment launcher scripts.
-- **Solution:** Always invoke the server using Python module syntax: `uv run python -m uvicorn icanscan.main:app --host 127.0.0.1 --port 8000`. The Electron launcher is pre-configured to use this safe method automatically.
-
-### 2. Port 8000 Conflict (`ERR_CONNECTION_REFUSED` or Server Busy)
-If another service is utilizing TCP port 8000 on `127.0.0.1`, the backend cannot bind.
-- **Solution:** The Electron process attempts to clean up stale Python instances on port 8000 before startup. If manual intervention is required, run in PowerShell:
-  ```powershell
-  Get-Process -Id (Get-NetTCPConnection -LocalPort 8000).OwningProcess | Stop-Process -Force
-  ```
-
-### 3. WIA Hardware Scanner Not Detected
-If `/api/scanners` returns an empty list:
-- Ensure the scanner is powered on and properly connected via USB or network.
-- Verify that the Windows Image Acquisition (WIA) service is actively running in `services.msc`.
-- Check that official Windows WIA drivers from the hardware manufacturer are installed (TWAIN-only drivers require WIA compatibility layers).
-
----
-
-## Contributing
-
-Contributions, bug reports, and feature improvements are welcome. Please follow these guidelines:
-
-1. Fork the repository and create your feature branch: `git checkout -b feature/enhanced-processing`.
-2. Ensure JavaScript/TypeScript code passes linter checks: `cd frontend && npm run lint`.
-3. Verify that Python syntax adheres to standard PEP 8 formatting.
-4. Commit your changes with clear, descriptive commit messages.
-5. Push to the branch (`git push origin feature/enhanced-processing`) and open a Pull Request.
+`iCanScan Studio` operates **100% offline** with zero data collection or telemetry. Read the full bilingual privacy policy in [PRIVACY_POLICY.md](file:///C:/Users/panda/Documents/Github/icanScan/PRIVACY_POLICY.md).
 
 ---
 
 ## License
 
-This project is licensed under the terms of the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). See the [LICENSE](file:///C:/Users/panda/Documents/Github/icanScan/LICENSE) file for complete details.
+Licensed under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). See [LICENSE](file:///C:/Users/panda/Documents/Github/icanScan/LICENSE) for full details.
 
 ---
 

@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Script de inicio rápido para iCanScan Studio en Linux / macOS
 
+set -e
+cd "$(dirname "$0")/.."
+
 echo "========================================================="
 echo "   iCanScan Studio - Launcher para Linux / macOS"
 echo "========================================================="
 
-# Verificar que uv y npm estén instalados
 if ! command -v uv &> /dev/null; then
     echo "[ERROR] 'uv' no se encuentra instalado en tu sistema."
     echo "Instálalo con: curl -LsSf https://astral.sh/uv/install.sh | sh"

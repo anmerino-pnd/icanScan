@@ -37,10 +37,6 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
   const [displaySrc, setDisplaySrc] = useState(page.thumbnail_url || page.preview_url);
   const [isFullResLoaded, setIsFullResLoaded] = useState(false);
 
-  // PART 2 DIAGNOSTICS: log render cycles
-  console.log(`[RENDER] pageId=${page.id} displaySrc=${displaySrc.split('?')[0].slice(-20)} rotation=${rotation} brightness=${brightness} contrast=${contrast} bw=${bwFilter}`, performance.now());
-
-
   // Sequence guard: tracks the latest request to discard stale responses (H7/Priority 4)
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef(null);
@@ -59,7 +55,6 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
 
   // Sync state whenever page changes via navigation arrows
   useEffect(() => {
-    console.log(`[EFFECT page.id=${page.id}] Resetting state and LQIP`, performance.now());
     setRotation(page.rotation || 0);
     setBrightness(page.brightness || 0.0);
     setContrast(page.contrast || 0.0);
@@ -84,7 +79,6 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
     const fullSrc = `${API_BASE}${fullUrl.includes('?') ? fullUrl : `${fullUrl}?v=${page.id}`}`;
     fullImg.src = fullSrc;
     fullImg.onload = () => {
-      console.log(`[ONLOAD full-res] pageId=${page.id}`, performance.now());
       setDisplaySrc(fullUrl);
       setIsFullResLoaded(true);
     };
@@ -204,7 +198,7 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
 
       if (response.ok) {
         const data = await response.json();
-        // Priority 3: Propagate thumbnail_url to workspace thumbnails (H3)
+        // Priority 3: Propagate thumbnail_url and rotated dimensions to workspace thumbnails (H3)
         onUpdatePage(page.id, {
           preview_url: data.preview_url,
           thumbnail_url: data.thumbnail_url,
@@ -212,7 +206,9 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
           brightness: data.brightness,
           contrast: data.contrast,
           bw_filter: data.bw_filter,
-          size_kb: data.size_kb
+          size_kb: data.size_kb,
+          width: data.width || page.width,
+          height: data.height || page.height
         });
         // Close modal after successful save
         onClose();

@@ -1,8 +1,8 @@
 @echo off
-title Doc Scan PDF Scanner - Aplicación de Escritorio
-cd /d "%~dp0\frontend"
+title iCanScan Studio - Aplicacion de Escritorio
+cd /d "%~dp0\..\frontend"
 
-echo Iniciando Doc Scan PDF Scanner (Electron + Python Multi-Proceso)...
+echo Iniciando iCanScan Studio (Electron + Python Multi-Proceso)...
 npm run app
 
 if %ERRORLEVEL% NEQ 0 (

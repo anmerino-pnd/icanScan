@@ -1,5 +1,5 @@
 import React from 'react';
-import { Printer, RefreshCw, Sliders, Plus, Layers, ShieldCheck, Trash2, CheckCircle2, Download, FileDown } from 'lucide-react';
+import { Printer, RefreshCw, Sliders, Plus, Layers, ShieldCheck, Trash2, CheckCircle2, Download, FileDown, FolderOpen } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import SketchSelect from './SketchSelect';
 
@@ -15,8 +15,9 @@ export default function ScannerControls({
   setPaperSize,
   onScan,
   isScanning,
+  onImport,
+  isImporting,
   onRefreshScanners,
-  width,
   pages = [],
   selectedIds = [],
   exportQuality,
@@ -68,12 +69,12 @@ export default function ScannerControls({
     >
       {/* Scrollable Parameters & Report Area */}
       <div className="scanner-sidebar-scrollable">
-        {/* Header & Device Selection (Spacious layout, no border on printer icon) */}
+        {/* Header & Device Selection */}
         <div style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
           <div style={{ 
             display: 'flex', 
             alignItems: 'center', 
-            justify: 'space-between', 
+            justifyContent: 'space-between', 
             marginBottom: '10px',
             width: '100%',
             minWidth: 0,
@@ -88,7 +89,6 @@ export default function ScannerControls({
               minWidth: 0,
               overflow: 'hidden'
             }}>
-              {/* Clean Printer Icon without border */}
               <span className="icon-centered" style={{ display: 'grid', placeItems: 'center', flexShrink: 0 }}>
                 <Printer size={22} color="var(--accent-red)" />
               </span>
@@ -111,7 +111,7 @@ export default function ScannerControls({
                 marginLeft: 'auto',
                 display: 'inline-flex',
                 alignItems: 'center',
-                justify: 'center'
+                justifyContent: 'center'
               }}
               title={t('scanner.refreshTooltip')}
             >
@@ -157,7 +157,7 @@ export default function ScannerControls({
 
         <hr style={{ border: 'none', borderTop: '1.5px dashed var(--border-lead)', margin: '6px 0' }} />
 
-        {/* Capture Parameters (Always visible section, accordion removed) */}
+        {/* Capture Parameters */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', minWidth: 0 }}>
           <h3 style={{ fontSize: '1.1rem', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, margin: 0 }}>
             <span className="icon-centered" style={{ flexShrink: 0, display: 'grid', placeItems: 'center' }}>
@@ -205,11 +205,11 @@ export default function ScannerControls({
               />
             </div>
 
-            {/* + Scan New Page Button (Placed DIRECTLY BELOW Paper Size) */}
-            <div style={{ paddingTop: '6px' }}>
+            {/* + Scan New Page & Import Files Buttons */}
+            <div style={{ paddingTop: '6px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <button 
                 onClick={onScan} 
-                disabled={isScanning}
+                disabled={isScanning || isImporting}
                 className="btn btn-amber" 
                 style={{ 
                   width: '100%', 
@@ -235,6 +235,35 @@ export default function ScannerControls({
                   </>
                 )}
               </button>
+
+              {onImport && (
+                <button 
+                  onClick={onImport}
+                  disabled={isScanning || isImporting}
+                  className="btn btn-secondary"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    fontSize: '1rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  {isImporting ? (
+                    <>
+                      <span className="icon-centered" style={{ display: 'grid', placeItems: 'center' }}><RefreshCw className="animate-spin" size={16} /></span>
+                      {t('scanner.importingBtn')}
+                    </>
+                  ) : (
+                    <>
+                      <span className="icon-centered" style={{ display: 'grid', placeItems: 'center' }}><FolderOpen size={17} color="var(--accent-blue)" /></span>
+                      {t('scanner.importBtn')}
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -328,7 +357,7 @@ export default function ScannerControls({
                     boxShadow: '4px 4px 0px 0px #2d2d2d',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    justify: 'center',
+                    justifyContent: 'center',
                     gap: '8px',
                     boxSizing: 'border-box'
                   }}

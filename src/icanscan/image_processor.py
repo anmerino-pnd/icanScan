@@ -79,7 +79,7 @@ def apply_adjustments(
     if thumb_path:
         generate_thumbnail(output_path, thumb_path, img_obj=img)
         
-    return output_path
+    return output_path, img.width, img.height
 
 def export_to_pdf(page_paths: List[str], output_pdf_path: str, quality_mode: str = "lossless", dpis: Optional[List[int]] = None) -> str:
     """

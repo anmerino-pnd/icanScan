@@ -38,6 +38,9 @@ excludes = [
     'webview', 'bottle', 'proxy_tools',          # pywebview (legacy standalone mode)
     'clr', 'clr_loader', 'pythonnet',            # pywebview .NET backend
     'tkinter', '_tkinter', 'turtle',             # Tk (+ ~6 MB of tcl/tk data)
+    'PIL.ImageTk', 'PIL._imagingtk',             # Tk PIL bridge
+    'pythonwin', 'win32ui',                      # MFC GUI from pywin32 (unused)
+    'setuptools', 'pkg_resources', 'distutils',  # packaging tools (unused at runtime)
     'IPython', 'jupyter', 'notebook', 'matplotlib', 'pytest',
 ]
 
@@ -61,6 +64,9 @@ def _is_reserved_or_unused(dest_name: str) -> bool:
         or '[content_types].xml' in p
         or '/_rels/' in p or p.endswith('.rels')
         or 'opencv_videoio_ffmpeg' in p              # 30 MB video codec DLL, cv2 is used for images only
+        or 'win32ui.pyd' in p or 'pythonwin/' in p   # unused MFC GUI extension
+        or '_imagingtk' in p
+        or p.startswith('setuptools/') or p.startswith('setuptools\\')
         or p.startswith('_tcl_data') or p.startswith('_tk_data') or p.startswith('tcl8')
     )
 

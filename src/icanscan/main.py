@@ -22,10 +22,13 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:8000",
         "http://127.0.0.1:8000",
+        "http://localhost:18472",
+        "http://127.0.0.1:18472",
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "app://."
     ],
+    allow_origin_regex=r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -223,7 +226,7 @@ def adjust_page(page_id: str, request: AdjustRequest):
         raise HTTPException(status_code=404, detail="Página original no encontrada en caché")
         
     try:
-        image_processor.apply_adjustments(
+        _, new_w, new_h = image_processor.apply_adjustments(
             original_path=orig_path,
             output_path=proc_path,
             rotation=request.rotation,
@@ -237,6 +240,8 @@ def adjust_page(page_id: str, request: AdjustRequest):
             "id": page_id,
             "preview_url": f"/cache/{page_id}_processed.png?t={int(time.time()*1000)}",
             "thumbnail_url": f"/cache/{page_id}_thumb.jpg?t={int(time.time()*1000)}",
+            "width": new_w,
+            "height": new_h,
             "rotation": request.rotation,
             "brightness": request.brightness,
             "contrast": request.contrast,
@@ -251,7 +256,7 @@ def adjust_page(page_id: str, request: AdjustRequest):
 def delete_pages(request: DeleteRequest):
     deleted = []
     for pid in request.page_ids:
-        for ext in ["_original.png", "_processed.png"]:
+        for ext in ["_original.png", "_processed.png", "_thumb.jpg"]:
             path = os.path.join(CACHE_DIR, f"{pid}{ext}")
             if os.path.exists(path):
                 try:
@@ -260,6 +265,109 @@ def delete_pages(request: DeleteRequest):
                     logger.warning(f"Failed to delete {path}: {e}")
         deleted.append(pid)
     return {"success": True, "deleted": deleted}
+
+class ImportPagesRequest(BaseModel):
+    file_paths: List[str]
+
+def _import_file_to_pages(file_path: str) -> List[dict]:
+    """Converts a local image or PDF file into one or more Studio scan page entries."""
+    from PIL import Image
+    import fitz
+    created_pages = []
+    if not os.path.exists(file_path):
+        return created_pages
+    lower = file_path.lower()
+    if lower.endswith(".pdf"):
+        doc = fitz.open(file_path)
+        dpi_target = 200 if len(doc) > 10 else 300
+        scale = dpi_target / 72.0
+        matrix = fitz.Matrix(scale, scale)
+        for page in doc:
+            pix = page.get_pixmap(matrix=matrix, alpha=False)
+            img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            page_id = uuid.uuid4().hex[:8]
+            orig_filename = f"{page_id}_original.png"
+            proc_filename = f"{page_id}_processed.png"
+            thumb_filename = f"{page_id}_thumb.jpg"
+            orig_path = os.path.join(CACHE_DIR, orig_filename)
+            proc_path = os.path.join(CACHE_DIR, proc_filename)
+            thumb_path = os.path.join(CACHE_DIR, thumb_filename)
+            img.save(orig_path, format="PNG", optimize=False)
+            img.save(proc_path, format="PNG", optimize=False)
+            image_processor.generate_thumbnail(proc_path, thumb_path, img_obj=img)
+            file_size_bytes = os.path.getsize(proc_path)
+            created_pages.append({
+                "id": page_id,
+                "original_url": f"/cache/{orig_filename}",
+                "preview_url": f"/cache/{proc_filename}?t={int(time.time()*1000)}",
+                "thumbnail_url": f"/cache/{thumb_filename}?t={int(time.time()*1000)}",
+                "dpi": dpi_target,
+                "width": img.width,
+                "height": img.height,
+                "size_kb": round(file_size_bytes / 1024, 1),
+                "rotation": 0,
+                "brightness": 0.0,
+                "contrast": 0.0,
+                "bw_filter": False
+            })
+        doc.close()
+    else:
+        with Image.open(file_path) as raw_img:
+            img = raw_img.convert("RGB")
+            dpi_info = raw_img.info.get("dpi")
+            dpi_val = int(dpi_info[0]) if isinstance(dpi_info, (tuple, list)) and dpi_info[0] else 300
+            page_id = uuid.uuid4().hex[:8]
+            orig_filename = f"{page_id}_original.png"
+            proc_filename = f"{page_id}_processed.png"
+            thumb_filename = f"{page_id}_thumb.jpg"
+            orig_path = os.path.join(CACHE_DIR, orig_filename)
+            proc_path = os.path.join(CACHE_DIR, proc_filename)
+            thumb_path = os.path.join(CACHE_DIR, thumb_filename)
+            img.save(orig_path, format="PNG", optimize=False)
+            img.save(proc_path, format="PNG", optimize=False)
+            image_processor.generate_thumbnail(proc_path, thumb_path, img_obj=img)
+            file_size_bytes = os.path.getsize(proc_path)
+            created_pages.append({
+                "id": page_id,
+                "original_url": f"/cache/{orig_filename}",
+                "preview_url": f"/cache/{proc_filename}?t={int(time.time()*1000)}",
+                "thumbnail_url": f"/cache/{thumb_filename}?t={int(time.time()*1000)}",
+                "dpi": dpi_val,
+                "width": img.width,
+                "height": img.height,
+                "size_kb": round(file_size_bytes / 1024, 1),
+                "rotation": 0,
+                "brightness": 0.0,
+                "contrast": 0.0,
+                "bw_filter": False
+            })
+    return created_pages
+
+@app.post("/api/pages/import")
+def import_pages_from_paths(request: ImportPagesRequest):
+    pages = []
+    for p in request.file_paths:
+        try:
+            pages.extend(_import_file_to_pages(p))
+        except Exception as e:
+            logger.error(f"Error importing {p} into studio: {e}", exc_info=True)
+    return {"success": True, "pages": pages}
+
+@app.post("/api/pages/import-upload")
+def import_pages_from_upload(files: List[UploadFile] = File(...)):
+    import shutil
+    upload_dir = os.path.join(CACHE_DIR, "imports", str(uuid.uuid4()))
+    os.makedirs(upload_dir, exist_ok=True)
+    pages = []
+    for file in files:
+        try:
+            file_path = os.path.join(upload_dir, file.filename)
+            with open(file_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+            pages.extend(_import_file_to_pages(file_path))
+        except Exception as e:
+            logger.error(f"Error importing uploaded file {file.filename}: {e}", exc_info=True)
+    return {"success": True, "pages": pages}
 
 @app.post("/api/export/pdf")
 def export_pdf(request: ExportRequest):
@@ -294,7 +402,7 @@ def export_pdf(request: ExportRequest):
 def clear_session():
     count = 0
     for file in os.listdir(CACHE_DIR):
-        if file.endswith(".png") or file.endswith(".pdf"):
+        if file.endswith((".png", ".pdf", ".jpg", ".jpeg")):
             try:
                 os.remove(os.path.join(CACHE_DIR, file))
                 count += 1
@@ -392,6 +500,82 @@ def download_compressed_zip(request: CompressZipRequest):
     except Exception as e:
         logger.error(f"Error creating ZIP: {e}")
         raise HTTPException(status_code=500, detail=f"Error al generar ZIP: {str(e)}")
+
+class CompressSaveZipRequest(BaseModel):
+    file_ids: List[str]
+    target_path: str
+
+@app.post("/api/compress/save-zip-to-path")
+def save_compressed_zip_to_path(request: CompressSaveZipRequest):
+    try:
+        import shutil
+        zip_path = pdf_compressor.create_zip_archive(request.file_ids)
+        target_dir = os.path.dirname(request.target_path)
+        if target_dir:
+            os.makedirs(target_dir, exist_ok=True)
+        shutil.copyfile(zip_path, request.target_path)
+        return {"success": True, "saved_path": request.target_path}
+    except Exception as e:
+        logger.error(f"Error saving ZIP to path: {e}")
+        raise HTTPException(status_code=500, detail=f"Error al guardar ZIP: {str(e)}")
+
+@app.post("/api/compress/upload")
+def upload_pdfs_for_compression(files: List[UploadFile] = File(...)):
+    import shutil
+    upload_dir = os.path.join(COMPRESS_CACHE_DIR, "uploads", str(uuid.uuid4()))
+    os.makedirs(upload_dir, exist_ok=True)
+    registered = []
+    for file in files:
+        if not file.filename.lower().endswith(".pdf"):
+            continue
+        try:
+            file_path = os.path.join(upload_dir, file.filename)
+            with open(file_path, "wb") as buffer:
+                shutil.copyfileobj(file.file, buffer)
+            info = pdf_compressor.get_file_info(file_path, original_filename=file.filename)
+            registered.append(info)
+        except Exception as e:
+            logger.warning(f"Could not register uploaded file {file.filename}: {e}")
+    return {"files": list(pdf_compressor.COMPRESS_REGISTRY.values()), "newly_registered": registered}
+
+class ImageThumbnailsRequest(BaseModel):
+    image_paths: List[str]
+
+@app.post("/api/tools/image-thumbnails")
+def get_image_thumbnails(request: ImageThumbnailsRequest):
+    from PIL import Image
+    task_id = uuid.uuid4().hex[:8]
+    task_dir = os.path.join(pdf_tools._get_tools_cache_dir(), task_id)
+    os.makedirs(task_dir, exist_ok=True)
+    items = []
+    for idx, p in enumerate(request.image_paths):
+        if not os.path.exists(p):
+            continue
+        try:
+            with Image.open(p) as img:
+                w, h = img.size
+                thumb_name = f"img_thumb_{idx}_{uuid.uuid4().hex[:6]}.jpg"
+                thumb_path = os.path.join(task_dir, thumb_name)
+                image_processor.generate_thumbnail(p, thumb_path, max_dim=600, img_obj=img)
+                items.append({
+                    "path": p,
+                    "filename": os.path.basename(p),
+                    "preview_url": f"/cache/tools/{task_id}/{thumb_name}",
+                    "width": w,
+                    "height": h,
+                    "size_kb": round(os.path.getsize(p) / 1024, 1)
+                })
+        except Exception as e:
+            logger.warning(f"Could not generate preview for {p}: {e}")
+            items.append({
+                "path": p,
+                "filename": os.path.basename(p),
+                "preview_url": None,
+                "width": 0,
+                "height": 0,
+                "size_kb": 0
+            })
+    return {"success": True, "items": items}
 
 @app.post("/api/tools/pdf-info")
 def get_pdf_info(request: PdfInfoRequest):
