@@ -2,12 +2,15 @@
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$pkgJson = Get-Content (Join-Path $RepoRoot "frontend\package.json") -Raw | ConvertFrom-Json
+$appVersion = $pkgJson.version
+
 $certThumbprint = "7E56D85EB14702C8247B343740A7BDE89B3E90AA"
-$appxPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio 1.3.0.appx"
-$msixPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio 1.3.0.msix"
+$appxPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio $appVersion.appx"
+$msixPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio $appVersion.msix"
 $signtool = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe"
 
-Write-Host "=== 1. Verificando paquete compilado y firma digital ===" -ForegroundColor Cyan
+Write-Host "=== 1. Verificando paquete compilado v$appVersion y firma digital ===" -ForegroundColor Cyan
 if (-not (Test-Path $appxPath)) {
     throw "No se encontro el archivo AppX en: $appxPath"
 }
@@ -52,7 +55,7 @@ if (($policyAllow -ne 1) -or ($unlockAllow -ne 1) -or (-not $hasRootCert)) {
         Set-ItemProperty -Path $policyKey -Name "AllowAllTrustedApps" -Value 1 -Type DWord
         Set-ItemProperty -Path $policyKey -Name "AllowDevelopmentWithoutDevLicense" -Value 1 -Type DWord
     } else {
-        Write-Host "=== 2. Solicitando permisos de Administrador (UAC) para habilitar Sideloading en HKLM\SOFTWARE\Policies\Microsoft\Windows\Appx ===" -ForegroundColor Yellow
+        Write-Host "=== 2. Solicitando permisos de Administrador (UAC) para habilitar Sideloading ===" -ForegroundColor Yellow
         $elevatedCmd = @"
 `$cert = Get-Item 'Cert:\CurrentUser\My\$certThumbprint' -ErrorAction SilentlyContinue
 if (-not `$cert) { `$cert = Get-Item 'Cert:\LocalMachine\TrustedPeople\$certThumbprint' -ErrorAction SilentlyContinue }
@@ -79,7 +82,7 @@ Set-ItemProperty -Path '$policyKey' -Name 'AllowDevelopmentWithoutDevLicense' -V
     }
 }
 
-Write-Host "=== 3. Instalando paquete iCanScan Studio 1.3.0 localmente con Add-AppxPackage ===" -ForegroundColor Cyan
+Write-Host "=== 3. Instalando paquete iCanScan Studio $appVersion localmente con Add-AppxPackage ===" -ForegroundColor Cyan
 Get-AppxPackage -Name "AngelMerino.iCanScan" -ErrorAction SilentlyContinue | Remove-AppxPackage -ErrorAction SilentlyContinue
 Add-AppxPackage -Path $appxPath -ForceApplicationShutdown
 

@@ -261,8 +261,8 @@ export default function PdfCompressorView({ onShowModal }) {
     const processedFiles = files.filter(f => f.compressed_path || f.status === "compressed" || f.original_path);
     if (processedFiles.length === 0) {
       onShowModal && onShowModal({
-        title: t('compressor.noZipTitle'),
-        message: t('compressor.noZipMsg')
+        title: t('compressor.noFilesZipTitle'),
+        message: t('compressor.noFilesZipMsg')
       });
       return;
     }
@@ -353,7 +353,7 @@ export default function PdfCompressorView({ onShowModal }) {
           <div className="dropzone-box">
             <Upload size={48} color="var(--accent-red)" />
             <h3 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.8rem', margin: 0 }}>
-              {t('compressor.dropzoneHint')}
+              {t('compressor.dropOverlay')}
             </h3>
           </div>
         </div>
@@ -403,6 +403,7 @@ export default function PdfCompressorView({ onShowModal }) {
             minWidth="320px"
             options={[
               { value: 'drive_25mb', label: t('compressor.modeDrive') },
+              { value: 'lossless', label: t('compressor.modeLossless') },
               { value: 'medium', label: t('compressor.modeMedium') },
               { value: 'extreme', label: t('compressor.modeExtreme') }
             ]}
@@ -458,7 +459,7 @@ export default function PdfCompressorView({ onShowModal }) {
               {t('compressor.emptyDesc')}
             </p>
             <p style={{ color: 'var(--accent-blue)', fontSize: '1rem', margin: '0 0 24px 0', fontFamily: 'Patrick Hand, cursive', fontWeight: 600 }}>
-              ✨ {t('compressor.dropzoneHint')}
+              ✨ {t('compressor.dropZone')}
             </p>
             <button onClick={handleSelectFiles} className="btn btn-secondary" style={{ padding: '12px 24px' }}>
               <FolderOpen size={18} /> {t('compressor.openPdfsBtn')}

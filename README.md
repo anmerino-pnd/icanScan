@@ -1,6 +1,6 @@
-# iCanScan Studio (v1.3.0)
+# iCanScan Studio (v1.4.0)
 
-[![Version](https://img.shields.io/badge/Version-1.3.0-ff4d4d?style=for-the-badge)](https://github.com/anmerino-pnd/icanScan)
+[![Version](https://img.shields.io/badge/Version-1.4.0-ff4d4d?style=for-the-badge)](https://github.com/anmerino-pnd/icanScan)
 [![Electron](https://img.shields.io/badge/Electron-43.1.1-2B2E3A?style=for-the-badge&logo=electron&logoColor=9FEAF9)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.2.7-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.139.2-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -8,7 +8,7 @@
 [![Vite](https://img.shields.io/badge/Vite-8.1.5-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vite.dev/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg?style=for-the-badge)](https://opensource.org/licenses/Apache-2.0)
 
-A high-performance, 100% offline, privacy-first desktop application for professional document scanning, live optical image adjustments, drag-and-drop page organization, bidirectional Office conversions (`PDF ↔ Word / Excel / PowerPoint`), and smart PDF compression. Engineered for Windows 10/11 (Microsoft Store MSIX/AppX & standalone desktop) using an isolated Python/FastAPI processing engine and a responsive React 19 + Electron sketchbook interface.
+A high-performance, 100% offline, privacy-first desktop application for professional document scanning, live optical image adjustments, drag-and-drop page organization, bidirectional Office conversions (`PDF ↔ Word / Excel / PowerPoint`), progressive crisp PDF compression, and a built-in **Document & Code Diff Studio** (`Word`, `PDF`, `JSON`, `XML`, `Jupyter Notebooks .ipynb`, `40+ code languages`). Engineered for Windows 10/11 (Microsoft Store MSIX/AppX & standalone desktop) using an isolated Python/FastAPI processing engine and a responsive React 19 + Electron sketchbook interface.
 
 ---
 
@@ -70,9 +70,17 @@ The application operates using a multi-process sidecar architecture communicatin
 
 ---
 
-## Key Features (v1.3.0)
+## Key Features (v1.4.0)
 
-- **Scan + Import Hybrid Desk (`v1.3.0`):** In addition to capturing from physical WIA scanners, users can now **import existing PDFs and images (`.pdf`, `.png`, `.jpg`, `.webp`, `.bmp`)** directly onto the scanning table to rotate, crop/adjust brightness/contrast, apply B&W laser thresholding, reorder sheets, and export unified PDFs.
+- **Document & Code Diff Studio (`v1.4.0`):** Compare **Word (`.docx`), PDF, JSON, XML, Jupyter Notebooks (`.ipynb`), 40+ source code formats (`.py`, `.js`, `.ts`, `.sql`, `.yaml`, `.html`, etc.), and plain text** completely offline:
+  - **Cross-Format Diff (`Word ↔ PDF`):** Compare a `.docx` contract draft directly against a signed `.pdf`.
+  - **Smart Jupyter Notebook (`.ipynb`) Diff:** Extracts clean cell-by-cell Code & Markdown blocks while ignoring noisy `execution_count` and Base64 image blobs.
+  - **Semantic Structural Inspector:** Exact JSONPath (`$.items[2].price`), XPath + attributes (`/Comprobante/@Total`, ideal for CFDI XML invoices), and Word table cell-by-cell (`Tabla #1 • Fila 2, Col 2`) diffs.
+  - **Visual PDF Pixel-Diff Overlay & Before/After Curtain:** Uses PyMuPDF + OpenCV to highlight visual/signature/layout changes in red/green with an interactive A/B slider.
+  - **Moved-Block Detection (`⇄`), Inline Word/Char Highlights & Offline Report Export:** Export color-coded **PDF Redline**, **Interactive HTML**, **Markdown**, or **Unified `.patch`** reports completely offline.
+- **Legibility-First Progressive PDF Compressor (`v1.4.0`):** Always starts with a **100% lossless structural cleanup** (`subset_fonts()` + stream deflation, also available as a dedicated `Lossless` mode), uses crisp `4:4:4` JPEG chroma preservation (`subsampling=0`), automatically converts grayscale scans stored wastefully as 24-bit RGB to 8-bit luminance (`L`), and applies subtle post-downscale sharpening so small text stays razor-sharp under the **Drive 25 MB** target.
+- **High-Speed Engine & Batch Rotation (`v1.4.0`):** Lossless orthogonal 90°/180°/270° transposes (~10× faster), fast PNG compression (`compress_level=1`), native PyMuPDF `libjpeg-turbo` thumbnails (4×–6× faster) with bounded LRU caching, parallel batch compression & PDF export, and 1-click **Batch Rotate +90°** for multiple selected sheets.
+- **Scan + Import Hybrid Desk:** In addition to capturing from physical WIA scanners, users can **import existing PDFs and images (`.pdf`, `.png`, `.jpg`, `.webp`, `.bmp`)** directly onto the scanning table to rotate, adjust brightness/contrast, apply B&W laser thresholding, reorder sheets, and export unified PDFs.
 - **Universal Native Drag & Drop (`v1.3.0`):** Drag and drop files directly from Windows Explorer into the **Scanning Table**, **Drive 25MB Compressor**, or any active **PDF/Office Tool** powered by Electron's `webUtils.getPathForFile`.
 - **Quick Post-Save Shell Actions (`v1.3.0`):** Every save confirmation modal now includes instant **"Open File"** and **"Show in Explorer"** buttons alongside dynamic native Save As extension filters (`.pdf`, `.zip`, `.docx`, `.xlsx`, `.pptx`, `.png`, `.jpg`).
 - **Keyboard-Driven Productivity (`v1.3.0`):** Full keyboard shortcut support in the workspace (`Ctrl+A` to select all sheets, `Delete`/`Backspace` to remove selected sheets, `Ctrl+E`/`Ctrl+S` to export PDF, `←`/`→` to navigate sheets in the Optical Studio, and `Escape` to close modals).
@@ -144,8 +152,9 @@ icanScan/
 │       ├── main.py                # FastAPI routes, session/cache management, static serving
 │       ├── scanner_wia.py         # Windows Image Acquisition (WIA) hardware driver interface
 │       ├── image_processor.py     # Optical adjustments, thumbnails, and lossless PDF export
-│       ├── pdf_compressor.py      # Multi-profile PDF compression engine and ZIP bundler
-│       └── pdf_tools.py           # 8-in-1 PDF & Office conversion/manipulation suite
+│       ├── pdf_compressor.py      # Legibility-first progressive PDF compressor & ZIP bundler
+│       ├── pdf_tools.py           # 8-in-1 PDF & Office conversion/manipulation suite
+│       └── diff_engine.py         # Offline Document/Code/Notebook/Visual-PDF Diff Studio engine
 ├── backend_entry.py               # Standalone PyInstaller entry point with parent-PID watchdog
 ├── icanscan_backend.spec          # PyInstaller build specification (MSIX-hardened & slimmed)
 ├── PRIVACY_POLICY.md              # Bilingual (ES/EN) Microsoft Store Privacy Policy
@@ -260,6 +269,10 @@ cd ..
 | `POST` | `/api/tools/extract-images` | Extracts selected PDF pages to PNG/JPG (`150`/`300`/`600` DPI) packaged in a `.zip`. |
 | `POST` | `/api/tools/images-to-pdf` | Combines multiple images into a single PDF in the user's chosen sequence. |
 | `POST` | `/api/tools/split-pdf` | Splits a PDF into multiple documents by custom page ranges (`1-3, 4, 5-10`). |
+| `POST` | `/api/pages/batch-adjust` | Applies parallel batch rotation/adjustments to multiple selected sheets. |
+| `POST` | `/api/diff/compare` | Compares Word, PDF, JSON, XML, `.ipynb`, code, or text with semantic & moved-block analysis. |
+| `POST` | `/api/diff/visual-pdf` | Generates page-by-page pixel-diff highlight overlays and similarity scores for two PDFs. |
+| `POST` | `/api/diff/export` | Exports diff reports offline as PDF Redline, Interactive HTML, Markdown, or Unified `.patch`. |
 | `POST` | `/api/tools/merge-pdfs` | Merges multiple PDF documents into a single file. |
 
 ---

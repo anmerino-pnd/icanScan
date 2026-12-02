@@ -1,6 +1,6 @@
 {
   "name": "icanscan-studio",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "iCanScan Studio - Private offline document scanner and PDF suite",
   "author": "Angel Merino <acedeno00@gmail.com>",
   "private": true,

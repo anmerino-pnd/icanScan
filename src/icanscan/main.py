@@ -9,7 +9,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from icanscan import scanner_wia, image_processor, pdf_compressor, pdf_tools
+import shutil
+from concurrent.futures import ThreadPoolExecutor
+from icanscan import scanner_wia, image_processor, pdf_compressor, pdf_tools, diff_engine
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("icanscan")
@@ -103,6 +105,7 @@ def health():
 def trigger_cache_clean():
     """Manual trigger to purge all old files from cache."""
     _cleanup_old_cache(max_age_hours=0)
+    pdf_tools.clear_thumbnail_cache()
     return {"success": True, "message": "Caché temporal purgado completamente"}
 
 # Mount static directory to serve preview images directly
@@ -189,12 +192,12 @@ def trigger_scan(request: ScanRequest):
         proc_path = os.path.join(CACHE_DIR, proc_filename)
         thumb_path = os.path.join(CACHE_DIR, thumb_filename)
         
-        # Save both original and processed (initially identical)
-        img.save(orig_path, format="PNG", optimize=False)
-        img.save(proc_path, format="PNG", optimize=False)
+        # Save original once with fast PNG compression and copy to processed (~2x faster)
+        img.save(orig_path, format="PNG", compress_level=1)
+        shutil.copyfile(orig_path, proc_path)
         
-        # Generate fast thumbnail for grid rendering
-        image_processor.generate_thumbnail(proc_path, thumb_path)
+        # Generate fast thumbnail directly from in-memory image (avoids redundant disk read)
+        image_processor.generate_thumbnail(proc_path, thumb_path, img_obj=img)
         
         file_size_bytes = os.path.getsize(proc_path)
         
@@ -252,6 +255,55 @@ def adjust_page(page_id: str, request: AdjustRequest):
         logger.error(f"Adjustment error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"Error ajustando la imagen: {str(e)}")
 
+class BatchRotateItem(BaseModel):
+    page_id: str
+    rotation: int = 0
+    brightness: float = 0.0
+    contrast: float = 0.0
+    bw_filter: bool = False
+
+class BatchRotateRequest(BaseModel):
+    items: List[BatchRotateItem]
+
+def _apply_single_batch_item(item: BatchRotateItem) -> Optional[dict]:
+    orig_path = os.path.join(CACHE_DIR, f"{item.page_id}_original.png")
+    proc_path = os.path.join(CACHE_DIR, f"{item.page_id}_processed.png")
+    thumb_path = os.path.join(CACHE_DIR, f"{item.page_id}_thumb.jpg")
+    if not os.path.exists(orig_path):
+        return None
+    _, new_w, new_h = image_processor.apply_adjustments(
+        original_path=orig_path,
+        output_path=proc_path,
+        rotation=item.rotation,
+        brightness=item.brightness,
+        contrast=item.contrast,
+        bw_filter=item.bw_filter,
+        thumb_path=thumb_path,
+    )
+    ts = int(time.time() * 1000)
+    return {
+        "id": item.page_id,
+        "preview_url": f"/cache/{item.page_id}_processed.png?t={ts}",
+        "thumbnail_url": f"/cache/{item.page_id}_thumb.jpg?t={ts}",
+        "width": new_w,
+        "height": new_h,
+        "rotation": item.rotation,
+        "brightness": item.brightness,
+        "contrast": item.contrast,
+        "bw_filter": item.bw_filter,
+        "size_kb": round(os.path.getsize(proc_path) / 1024, 1),
+    }
+
+@app.post("/api/pages/batch-adjust")
+def batch_adjust_pages(request: BatchRotateRequest):
+    if not request.items:
+        return {"success": True, "updated": []}
+    workers = min(4, max(1, os.cpu_count() or 2), len(request.items))
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        results = list(ex.map(_apply_single_batch_item, request.items))
+    updated = [r for r in results if r is not None]
+    return {"success": True, "updated": updated}
+
 @app.post("/api/pages/delete")
 def delete_pages(request: DeleteRequest):
     deleted = []
@@ -292,8 +344,8 @@ def _import_file_to_pages(file_path: str) -> List[dict]:
             orig_path = os.path.join(CACHE_DIR, orig_filename)
             proc_path = os.path.join(CACHE_DIR, proc_filename)
             thumb_path = os.path.join(CACHE_DIR, thumb_filename)
-            img.save(orig_path, format="PNG", optimize=False)
-            img.save(proc_path, format="PNG", optimize=False)
+            img.save(orig_path, format="PNG", compress_level=1)
+            shutil.copyfile(orig_path, proc_path)
             image_processor.generate_thumbnail(proc_path, thumb_path, img_obj=img)
             file_size_bytes = os.path.getsize(proc_path)
             created_pages.append({
@@ -323,8 +375,8 @@ def _import_file_to_pages(file_path: str) -> List[dict]:
             orig_path = os.path.join(CACHE_DIR, orig_filename)
             proc_path = os.path.join(CACHE_DIR, proc_filename)
             thumb_path = os.path.join(CACHE_DIR, thumb_filename)
-            img.save(orig_path, format="PNG", optimize=False)
-            img.save(proc_path, format="PNG", optimize=False)
+            img.save(orig_path, format="PNG", compress_level=1)
+            shutil.copyfile(orig_path, proc_path)
             image_processor.generate_thumbnail(proc_path, thumb_path, img_obj=img)
             file_size_bytes = os.path.getsize(proc_path)
             created_pages.append({
@@ -420,7 +472,7 @@ def export_pdf_to_path(request: SaveToPathRequest):
     if not request.page_ids:
         raise HTTPException(status_code=400, detail="No se seleccionaron hojas para exportar")
     if not request.target_path:
-        raise HTTPException(status_code=400, detail="Rata de destino inválida")
+        raise HTTPException(status_code=400, detail="Ruta de destino inválida")
         
     page_paths = [os.path.join(CACHE_DIR, f"{pid}_processed.png") for pid in request.page_ids]
     missing = [p for p in page_paths if not os.path.exists(p)]
@@ -466,19 +518,25 @@ def get_compress_files():
 
 @app.delete("/api/compress/files/{file_id}")
 def delete_compress_file(file_id: str):
-    if file_id in pdf_compressor.COMPRESS_REGISTRY:
-        del pdf_compressor.COMPRESS_REGISTRY[file_id]
+    pdf_compressor.remove_file(file_id)
     return {"files": list(pdf_compressor.COMPRESS_REGISTRY.values())}
 
 @app.post("/api/compress/process")
 def process_pdf_compression(request: CompressProcessRequest):
-    results = []
-    for fid in request.file_ids:
+    def _run_one(fid: str):
         try:
-            info = pdf_compressor.compress_pdf(fid, mode=request.mode)
-            results.append(info)
+            return pdf_compressor.compress_pdf(fid, mode=request.mode)
         except Exception as e:
             logger.error(f"Error compressing {fid}: {e}")
+            return None
+
+    workers = min(3, max(1, len(request.file_ids)))
+    if workers > 1:
+        with ThreadPoolExecutor(max_workers=workers) as ex:
+            list(ex.map(_run_one, request.file_ids))
+    else:
+        for fid in request.file_ids:
+            _run_one(fid)
     return {"files": list(pdf_compressor.COMPRESS_REGISTRY.values())}
 
 @app.get("/api/compress/download/{file_id}")
@@ -816,6 +874,147 @@ def download_tool_file(task_id: str, filename: str):
     except ValueError:
         raise HTTPException(status_code=400, detail="Ruta inválida")
     return FileResponse(path=file_path, filename=filename)
+
+# ---------------------------------------------------------------------------
+# Document & Structured File Diff Studio Endpoints (100% Offline & Serverless)
+# ---------------------------------------------------------------------------
+
+class DiffCompareRequest(BaseModel):
+    left_path: Optional[str] = None
+    right_path: Optional[str] = None
+    left_text: Optional[str] = None
+    right_text: Optional[str] = None
+    left_name: str = "Original"
+    right_name: str = "Modificado"
+    format_hint: str = "auto"
+    granularity: str = "word"  # word | char
+    ignore_whitespace: bool = False
+    ignore_case: bool = False
+    ignore_blank_lines: bool = False
+    sort_keys: bool = True
+    ignore_comments: bool = True
+
+
+class DiffVisualPdfRequest(BaseModel):
+    left_path: str
+    right_path: str
+    dpi: int = 120
+
+
+class DiffExportRequest(BaseModel):
+    left_path: Optional[str] = None
+    right_path: Optional[str] = None
+    left_text: Optional[str] = None
+    right_text: Optional[str] = None
+    left_name: str = "Original"
+    right_name: str = "Modificado"
+    format_hint: str = "auto"
+    granularity: str = "word"
+    ignore_whitespace: bool = False
+    ignore_case: bool = False
+    ignore_blank_lines: bool = False
+    sort_keys: bool = True
+    ignore_comments: bool = True
+    export_format: str = "html"  # html | pdf | md | patch
+    only_changes: bool = False
+    target_path: Optional[str] = None
+
+
+@app.post("/api/diff/upload-side")
+def upload_diff_side_file(file: UploadFile = File(...)):
+    """Saves an uploaded document/data file to the local diff cache for offline comparison."""
+    try:
+        upload_dir = os.path.join(diff_engine._get_diff_cache_dir(), "uploads", uuid.uuid4().hex[:8])
+        os.makedirs(upload_dir, exist_ok=True)
+        safe_name = os.path.basename(file.filename or "documento.txt")
+        file_path = os.path.join(upload_dir, safe_name)
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        fmt = diff_engine.detect_format(safe_name)
+        return {
+            "success": True,
+            "path": file_path,
+            "filename": safe_name,
+            "format": fmt,
+            "size_kb": round(os.path.getsize(file_path) / 1024, 1),
+        }
+    except Exception as e:
+        logger.error(f"Error uploading diff side file: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/diff/compare")
+def compare_diff_documents(request: DiffCompareRequest):
+    try:
+        result = diff_engine.compare_documents(
+            left_path=request.left_path,
+            right_path=request.right_path,
+            left_text=request.left_text,
+            right_text=request.right_text,
+            left_name=request.left_name,
+            right_name=request.right_name,
+            format_hint=request.format_hint,
+            granularity=request.granularity,
+            ignore_whitespace=request.ignore_whitespace,
+            ignore_case=request.ignore_case,
+            ignore_blank_lines=request.ignore_blank_lines,
+            sort_keys=request.sort_keys,
+            ignore_comments=request.ignore_comments,
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"Diff comparison error: {e}", exc_info=True)
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/diff/visual-pdf")
+def diff_visual_pdf(request: DiffVisualPdfRequest):
+    try:
+        result = diff_engine.generate_pdf_visual_diff(
+            left_pdf_path=request.left_path,
+            right_pdf_path=request.right_path,
+            dpi=max(72, min(200, request.dpi)),
+        )
+        return {"success": True, **result}
+    except Exception as e:
+        logger.error(f"Visual PDF diff error: {e}", exc_info=True)
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/diff/export")
+def export_diff_report_endpoint(request: DiffExportRequest):
+    try:
+        diff_res = diff_engine.compare_documents(
+            left_path=request.left_path,
+            right_path=request.right_path,
+            left_text=request.left_text,
+            right_text=request.right_text,
+            left_name=request.left_name,
+            right_name=request.right_name,
+            format_hint=request.format_hint,
+            granularity=request.granularity,
+            ignore_whitespace=request.ignore_whitespace,
+            ignore_case=request.ignore_case,
+            ignore_blank_lines=request.ignore_blank_lines,
+            sort_keys=request.sort_keys,
+            ignore_comments=request.ignore_comments,
+        )
+        out_path, url, filename = diff_engine.export_diff_report(
+            diff_res,
+            export_format=request.export_format,
+            only_changes=request.only_changes,
+        )
+        if request.target_path:
+            target_dir = os.path.dirname(request.target_path)
+            if target_dir:
+                os.makedirs(target_dir, exist_ok=True)
+            shutil.copyfile(out_path, request.target_path)
+            return {"success": True, "saved_path": request.target_path, "filename": os.path.basename(request.target_path), "url": url}
+        return {"success": True, "url": url, "filename": filename}
+    except Exception as e:
+        logger.error(f"Diff report export error: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 # Mount built React frontend static distribution
 # In packaged mode, Electron passes the real path via env var; in dev, use the relative path.

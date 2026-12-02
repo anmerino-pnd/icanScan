@@ -2,8 +2,10 @@
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
+$pkgJson = Get-Content (Join-Path $RepoRoot "frontend\package.json") -Raw | ConvertFrom-Json
+$appVersion = $pkgJson.version
 
-Write-Host "=== Paso 1: Regenerar recursos visuales AppX (sin BadgeLogo.png) ===" -ForegroundColor Cyan
+Write-Host "=== Paso 1: Regenerar recursos visuales AppX (sin BadgeLogo.png) [v$appVersion] ===" -ForegroundColor Cyan
 & "$PSScriptRoot\generate_appx_icons.ps1"
 
 Write-Host "=== Paso 2: Compilar Backend (PyInstaller) + Frontend (Vite) + AppX (electron-builder) ===" -ForegroundColor Cyan
@@ -15,8 +17,8 @@ try {
     Pop-Location
 }
 
-$appxPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio 1.3.0.appx"
-$msixPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio 1.3.0.msix"
+$appxPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio $appVersion.appx"
+$msixPath = Join-Path $RepoRoot "frontend\dist-app\iCanScan Studio $appVersion.msix"
 
 Write-Host "=== Paso 3: Validar que AppxManifest.xml no contenga LockScreen invalido ===" -ForegroundColor Cyan
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -40,5 +42,5 @@ if (Test-Path $signtool) {
 }
 Copy-Item $appxPath $msixPath -Force
 
-Write-Host "`nPaquetes listos para Microsoft Partner Center y prueba local:" -ForegroundColor Green
+Write-Host "`nPaquetes v$appVersion listos para Microsoft Partner Center y prueba local:" -ForegroundColor Green
 Get-Item $appxPath, $msixPath | Select-Object Name, @{Name="SizeMB";Expression={[math]::Round($_.Length / 1MB, 2)}}, FullName | Format-Table -AutoSize

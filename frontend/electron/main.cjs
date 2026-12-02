@@ -259,7 +259,13 @@ function registerIpc() {
       pptx: { name: 'Presentación PowerPoint (*.pptx)', extensions: ['pptx'] },
       png: { name: 'Imagen PNG (*.png)', extensions: ['png'] },
       jpg: { name: 'Imagen JPEG (*.jpg, *.jpeg)', extensions: ['jpg', 'jpeg'] },
-      jpeg: { name: 'Imagen JPEG (*.jpg, *.jpeg)', extensions: ['jpg', 'jpeg'] }
+      jpeg: { name: 'Imagen JPEG (*.jpg, *.jpeg)', extensions: ['jpg', 'jpeg'] },
+      html: { name: 'Reporte HTML Interactivo (*.html)', extensions: ['html'] },
+      md: { name: 'Documento Markdown (*.md)', extensions: ['md'] },
+      patch: { name: 'Archivo Unified Diff (*.patch, *.diff)', extensions: ['patch', 'diff'] },
+      txt: { name: 'Texto Plano (*.txt)', extensions: ['txt'] },
+      json: { name: 'Archivo JSON (*.json)', extensions: ['json'] },
+      xml: { name: 'Archivo XML (*.xml)', extensions: ['xml'] }
     };
     const primaryFilter = filterMap[ext] || filterMap.pdf;
     const result = await dialog.showSaveDialog(mainWindow, {

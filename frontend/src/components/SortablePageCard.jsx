@@ -4,7 +4,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { Eye, GripVertical, Trash2, Check } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
-export default function SortablePageCard({ page, index, isSelected, onToggleSelect, onDelete, onInspect }) {
+const SortablePageCard = React.memo(function SortablePageCard({ page, index, isSelected, onToggleSelect, onDelete, onInspect }) {
   const { t } = useLanguage();
   const {
     attributes,
@@ -112,6 +112,8 @@ export default function SortablePageCard({ page, index, isSelected, onToggleSele
         <img 
           src={`${API_BASE}${page.thumbnail_url || page.preview_url}`} 
           alt={`Hoja escaneada #${index + 1}`} 
+          loading="lazy"
+          decoding="async"
           style={{ 
             maxWidth: '100%', 
             maxHeight: '100%', 
@@ -175,4 +177,6 @@ export default function SortablePageCard({ page, index, isSelected, onToggleSele
       </div>
     </div>
   );
-}
+});
+
+export default SortablePageCard;

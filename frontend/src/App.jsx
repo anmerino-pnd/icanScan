@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { arrayMove } from '@dnd-kit/sortable';
 import ScannerControls from './components/ScannerControls';
 import PageGrid from './components/PageGrid';
@@ -6,7 +6,8 @@ import PreviewStudioModal from './components/PreviewStudioModal';
 import CustomModal from './components/CustomModal';
 import PdfCompressorView from './components/PdfCompressorView';
 import PdfToolsView from './components/PdfToolsView';
-import { Layers, Archive, Wrench, Heart, Languages } from 'lucide-react';
+import DocumentDiffView from './components/DocumentDiffView';
+import { Layers, Archive, Wrench, GitCompareArrows, Heart, Languages } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
 
 const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
@@ -33,10 +34,11 @@ export default function App() {
   const [isScanning, setIsScanning] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isBatchRotating, setIsBatchRotating] = useState(false);
   const [exportQuality, setExportQuality] = useState('lossless');
 
   // Top navigation tabs
-  const [activeTab, setActiveTab] = useState('studio'); // 'studio' | 'compressor' | 'tools'
+  const [activeTab, setActiveTab] = useState('studio'); // 'studio' | 'compressor' | 'tools' | 'diff'
 
   // Custom modal state
   const [modalState, setModalState] = useState({
@@ -48,9 +50,9 @@ export default function App() {
     savedPath: null
   });
 
-  const showModal = ({ title, message, type = 'alert', onConfirm = null, savedPath = null }) => {
+  const showModal = useCallback(({ title, message, type = 'alert', onConfirm = null, savedPath = null }) => {
     setModalState({ isOpen: true, title, message, type, onConfirm, savedPath });
-  };
+  }, []);
 
   // Fetch available hardware scanners
   const fetchScanners = async () => {
@@ -102,16 +104,16 @@ export default function App() {
         const newPage = await res.json();
         setPages(prev => [...prev, newPage]);
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         showModal({
-          title: t('app.errors.scanErrorTitle'),
-          message: err.detail || t('app.errors.scanErrorDefault')
+          title: t('app.errors.scanTitle'),
+          message: err.detail || t('app.errors.scanDefault')
         });
       }
     } catch (err) {
       showModal({
-        title: t('app.errors.backendOfflineTitle'),
-        message: t('app.errors.backendOfflineMsg')
+        title: t('app.errors.backendTitle'),
+        message: t('app.errors.backendMsg')
       });
       console.error(err);
     } finally {
@@ -128,8 +130,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          file_paths: filePaths,
-          start_page_num: pages.length + 1
+          file_paths: filePaths
         })
       });
       if (res.ok) {
@@ -138,17 +139,17 @@ export default function App() {
           setPages(prev => [...prev, ...data.pages]);
         }
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         showModal({
-          title: t('app.errors.importErrorTitle'),
-          message: err.detail || t('app.errors.importErrorMsg')
+          title: t('app.errors.importTitle'),
+          message: err.detail || t('app.errors.importMsg')
         });
       }
     } catch (err) {
       console.error("Error importing files into Studio:", err);
       showModal({
-        title: t('app.errors.importErrorTitle'),
-        message: t('app.errors.importErrorMsg')
+        title: t('app.errors.importTitle'),
+        message: t('app.errors.importMsg')
       });
     } finally {
       setIsImporting(false);
@@ -159,7 +160,7 @@ export default function App() {
     if (window.electronAPI && window.electronAPI.openFileDialog) {
       try {
         const paths = await window.electronAPI.openFileDialog({
-          title: t('scanner.importFiles'),
+          title: t('scanner.importTitle'),
           filters: [
             { name: 'Documentos PDF e Imágenes (PDF, PNG, JPG, WEBP, BMP)', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp'] }
           ]
@@ -177,12 +178,13 @@ export default function App() {
   };
 
   const handleDropFiles = async (droppedFiles) => {
-    if (!droppedFiles || droppedFiles.length === 0) return;
-    const paths = droppedFiles
+    const filesArr = Array.from(droppedFiles || []);
+    if (filesArr.length === 0) return;
+    const paths = filesArr
       .map(f => (window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : f.path))
       .filter(Boolean);
 
-    if (paths.length === droppedFiles.length && paths.length > 0) {
+    if (paths.length === filesArr.length && paths.length > 0) {
       await importPathsToStudio(paths);
       return;
     }
@@ -191,7 +193,7 @@ export default function App() {
     setIsImporting(true);
     try {
       const formData = new FormData();
-      droppedFiles.forEach(f => formData.append('files', f));
+      filesArr.forEach(f => formData.append('files', f));
       const res = await fetch(`${API_BASE}/api/pages/import-upload`, {
         method: 'POST',
         body: formData
@@ -210,7 +212,7 @@ export default function App() {
   };
 
   // Drag & drop Pick and Drop reordering
-  const handleDragEnd = (event) => {
+  const handleDragEnd = useCallback((event) => {
     const { active, over } = event;
     if (active.id !== over?.id) {
       setPages((items) => {
@@ -219,21 +221,59 @@ export default function App() {
         return arrayMove(items, oldIndex, newIndex);
       });
     }
-  };
+  }, []);
 
-  // Selection handlers
-  const handleToggleSelect = (id) => {
+  // Selection handlers (memoized so SortablePageCard React.memo stays fast)
+  const handleToggleSelect = useCallback((id) => {
     setSelectedIds(prev => 
       prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
     );
-  };
+  }, []);
 
-  const handleSelectAll = () => {
+  const handleSelectAll = useCallback(() => {
     setSelectedIds(pages.map(p => p.id));
-  };
+  }, [pages]);
 
-  const handleDeselectAll = () => {
+  const handleDeselectAll = useCallback(() => {
     setSelectedIds([]);
+  }, []);
+
+  const handleInspectPage = useCallback((page) => {
+    setInspectingPageId(page.id);
+  }, []);
+
+  // Batch rotate selected sheets (+90 deg) in parallel on backend
+  const handleBatchRotateSelected = async (degrees = 90) => {
+    if (selectedIds.length === 0 || isBatchRotating) return;
+    const targets = pages.filter(p => selectedIds.includes(p.id));
+    if (targets.length === 0) return;
+
+    setIsBatchRotating(true);
+    try {
+      const payload = {
+        items: targets.map(p => ({
+          page_id: p.id,
+          rotation: ((p.rotation || 0) + degrees) % 360,
+          brightness: p.brightness || 0.0,
+          contrast: p.contrast || 0.0,
+          bw_filter: p.bw_filter || false
+        }))
+      };
+      const res = await fetch(`${API_BASE}/api/pages/batch-adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const updatedMap = new Map((data.updated || []).map(u => [u.id, u]));
+        setPages(prev => prev.map(p => (updatedMap.has(p.id) ? { ...p, ...updatedMap.get(p.id) } : p)));
+      }
+    } catch (err) {
+      console.error("Batch rotate failed:", err);
+    } finally {
+      setIsBatchRotating(false);
+    }
   };
 
   // Deletion handlers (also clean up backend cache & thumbnails)
@@ -249,23 +289,21 @@ export default function App() {
     }).catch(console.error);
   };
 
-  const handleDeleteSingle = (id) => {
+  const handleDeleteSingle = useCallback((id) => {
     setPages(prev => prev.filter(p => p.id !== id));
     setSelectedIds(prev => prev.filter(item => item !== id));
-    if (inspectingPage?.id === id) {
-      setInspectingPageId(null);
-    }
+    setInspectingPageId(curr => (curr === id ? null : curr));
     fetch(`${API_BASE}/api/pages/delete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ page_ids: [id] })
     }).catch(console.error);
-  };
+  }, []);
 
   // Update single page attributes in state (after live adjustments in modal)
-  const handleUpdatePage = (id, updates) => {
+  const handleUpdatePage = useCallback((id, updates) => {
     setPages(prev => prev.map(p => (p.id === id ? { ...p, ...updates } : p)));
-  };
+  }, []);
 
   // Export PDF with exact page order or selected pages
   const handleExportPdf = async (targetPageIds = null) => {
@@ -278,7 +316,6 @@ export default function App() {
     try {
       const defaultFilename = `DocScan_${new Date().toISOString().slice(0,19).replace(/[:-]/g,"_")}.pdf`;
 
-      // 1. Check if running inside our Electron or pywebview Native Windows Desktop Application!
       if (
         (window.electronAPI && window.electronAPI.saveFileDialog) ||
         (window.pywebview && window.pywebview.api && window.pywebview.api.save_pdf_dialog)
@@ -287,7 +324,7 @@ export default function App() {
         const chosenPath = await dialogFn(defaultFilename);
         if (!chosenPath) {
           setIsExporting(false);
-          return; // User canceled native Windows Save As dialog
+          return;
         }
 
         const resPath = await fetch(`${API_BASE}/api/export/save-to-path`, {
@@ -302,21 +339,20 @@ export default function App() {
 
         if (resPath.ok) {
           showModal({
-            title: t('app.errors.exportSuccessTitle'),
-            message: t('app.errors.exportSuccessMsg', { count: idsToExport.length, path: chosenPath }),
+            title: t('app.errors.exportCompleteTitle'),
+            message: t('app.errors.exportCompleteMsg', { count: idsToExport.length, path: chosenPath }),
             savedPath: chosenPath
           });
         } else {
-          const err = await resPath.json();
+          const err = await resPath.json().catch(() => ({}));
           showModal({
             title: t('app.errors.exportErrorTitle'),
-            message: err.detail || t('app.errors.exportErrorDefault')
+            message: err.detail || t('app.errors.exportErrorMsg')
           });
         }
         return;
       }
 
-      // 2. Otherwise fall back to browser download stream / showSaveFilePicker
       const res = await fetch(`${API_BASE}/api/export/pdf`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -349,7 +385,6 @@ export default function App() {
           }
         }
 
-        // Fallback standard anchor download
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -359,7 +394,7 @@ export default function App() {
         a.remove();
         window.URL.revokeObjectURL(url);
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         showModal({
           title: t('app.errors.pdfGenErrorTitle'),
           message: err.detail || t('app.errors.pdfGenErrorDefault')
@@ -380,8 +415,8 @@ export default function App() {
   const handleClearSession = () => {
     if (pages.length === 0) return;
     showModal({
-      title: t('app.errors.clearSessionTitle'),
-      message: t('app.errors.clearSessionMsg'),
+      title: t('app.errors.clearConfirmTitle'),
+      message: t('app.errors.clearConfirmMsg'),
       type: "confirm",
       onConfirm: async () => {
         setPages([]);
@@ -454,7 +489,9 @@ export default function App() {
         boxShadow: '0 4px 0px 0px rgba(45, 45, 45, 0.12)',
         flexShrink: 0,
         position: 'relative',
-        zIndex: 20
+        zIndex: 20,
+        gap: '12px',
+        flexWrap: 'wrap'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', paddingBottom: '12px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -579,6 +616,14 @@ export default function App() {
             <div className="tab-icon-wrapper"><Wrench size={18} /></div>
             <span className="tab-label">{t('app.nav.tools')}</span>
           </button>
+          <button 
+            onClick={() => setActiveTab('diff')}
+            className={`tab-btn ${activeTab === 'diff' ? 'active' : ''}`}
+            title={t('app.nav.diff')}
+          >
+            <div className="tab-icon-wrapper"><GitCompareArrows size={18} /></div>
+            <span className="tab-label">{t('app.nav.diff')}</span>
+          </button>
         </nav>
       </header>
 
@@ -620,10 +665,12 @@ export default function App() {
                 onSelectAll={handleSelectAll}
                 onDeselectAll={handleDeselectAll}
                 onDeleteSelected={handleDeleteSelected}
+                onRotateSelected={handleBatchRotateSelected}
+                isBatchRotating={isBatchRotating}
                 onDeleteSingle={handleDeleteSingle}
-                onInspect={(page) => setInspectingPageId(page.id)}
+                onInspect={handleInspectPage}
                 onDragEnd={handleDragEnd}
-                onImport={handleImportClick}
+                onImportClick={handleImportClick}
                 onDropFiles={handleDropFiles}
               />
             </div>
@@ -647,6 +694,7 @@ export default function App() {
         )}
         {activeTab === 'compressor' && <PdfCompressorView onShowModal={showModal} />}
         {activeTab === 'tools' && <PdfToolsView onShowModal={showModal} />}
+        {activeTab === 'diff' && <DocumentDiffView onShowModal={showModal} />}
       </div>
 
       {/* Global Custom Notification / Confirmation Modal */}

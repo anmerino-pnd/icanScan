@@ -81,9 +81,12 @@ Whether you want a simple one-click download or prefer running from source, iCan
 
 ---
 
-## 4. Under the Hood: What's Inside v1.3.0
+## 4. Under the Hood: What's Inside v1.4.0
 
-`iCanScan Studio v1.3.0` was engineered so local high-DPI scanning and heavy document manipulation never freeze the user interface:
+`iCanScan Studio v1.4.0` was engineered so local high-DPI scanning, document comparison, and heavy PDF manipulation never freeze the user interface:
+
+- **Built-In Document & Code Diff Studio (100% Offline):** Compare **Word (`.docx`), PDF, JSON, XML, Jupyter Notebooks (`.ipynb`), 40+ code languages (`.py`, `.js`, `.ts`, `.sql`, etc.), and plain text** without uploading sensitive contracts or configs to any server. Includes cross-format `Word ↔ PDF` comparison, smart `.ipynb` cell extraction (zero Base64 noise), JSONPath/XPath/Word-table semantic inspection, **Visual PDF Pixel-Diff with an interactive Before/After curtain**, moved-block detection, and free offline report exports (**PDF Redline, Interactive HTML, Markdown, `.patch`**).
+- **Legibility-First Progressive PDF Compression:** Always starts with a 100% lossless structural pass (`subset_fonts` + stream cleanup), preserves razor-sharp text edges with `4:4:4` chroma subsampling, auto-converts grayscale-as-RGB scans to 8-bit luminance, and steps down progressively only when needed to clear the **25 MB Drive/Email** threshold.
 
 - **Scan + Import Hybrid Desk:** Capture directly from physical WIA hardware scanners or **drag-and-drop existing PDFs and images (`.pdf`, `.png`, `.jpg`, `.webp`, `.bmp`)** onto the scanning table to apply optical adjustments, rotate, reorder, and export clean PDFs.
 - **100% Offline Sketchbook Design & `100vh` Desktop Viewport:** Warm dotted-paper textures (`#fdfbf7`), organic hand-drawn borders, solid offset shadows, locally bundled `.woff2` typography (`Kalam` and `Patrick Hand`), and connected folder tabs.

@@ -10,7 +10,7 @@ import {
   SortableContext, 
   rectSortingStrategy 
 } from '@dnd-kit/sortable';
-import { CheckSquare, FileText, Square, Trash2, FolderOpen, UploadCloud } from 'lucide-react';
+import { CheckSquare, FileText, Square, Trash2, FolderOpen, UploadCloud, RotateCw } from 'lucide-react';
 import SortablePageCard from './SortablePageCard';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -21,6 +21,8 @@ export default function PageGrid({
   onSelectAll, 
   onDeselectAll, 
   onDeleteSelected, 
+  onRotateSelected,
+  isBatchRotating = false,
   onDeleteSingle, 
   onInspect,
   onDragEnd,
@@ -168,6 +170,18 @@ export default function PageGrid({
           <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)', fontFamily: 'Patrick Hand, cursive' }}>
             {t('grid.shortcutHint')}
           </span>
+          {selectedIds.length > 0 && onRotateSelected && (
+            <button 
+              onClick={() => onRotateSelected(90)}
+              disabled={isBatchRotating}
+              className="btn btn-secondary" 
+              style={{ padding: '7px 14px', fontSize: '0.95rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+              title={t('grid.rotateSelected')}
+            >
+              <span className="icon-centered"><RotateCw size={16} className={isBatchRotating ? 'animate-spin' : ''} /></span>
+              {isBatchRotating ? t('grid.rotatingSelected') : `${t('grid.rotateSelected')} (${selectedIds.length})`}
+            </button>
+          )}
           {selectedIds.length > 0 && (
             <button 
               onClick={onDeleteSelected}
