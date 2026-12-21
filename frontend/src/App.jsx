@@ -9,13 +9,18 @@ import PdfToolsView from './components/PdfToolsView';
 import DocumentDiffView from './components/DocumentDiffView';
 import { Layers, Archive, Wrench, GitCompareArrows, Heart, Languages } from 'lucide-react';
 import { useLanguage } from './i18n/LanguageContext';
-
-const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-  ? window.location.origin
-  : "http://127.0.0.1:8000";
+import { useJobs } from './context/JobContext';
+import { useWorkspaceFiles } from './context/WorkspaceFilesContext';
+import { GlobalJobPill } from './components/ProgressBarCard';
+import SessionFilesDrawer from './components/SessionFilesDrawer';
+import ErrorBoundary from './components/ErrorBoundary';
+import { API_BASE } from './utils/api';
+import { extractDroppedPaths, pickNativeFiles } from './utils/fileActions';
 
 export default function App() {
   const { t, lang, toggleLang } = useLanguage();
+  const { activeJob, isHeavyBusy, runHeavyJob, cancelActiveJob } = useJobs();
+  const { recordWorkspaceFiles } = useWorkspaceFiles();
   const [scanners, setScanners] = useState([
     { id: 'virtual-scanner-sim', name: 'Escáner Virtual Simulación (300 DPI - Alta Fidelidad)', type: 'virtual' }
   ]);
@@ -37,8 +42,23 @@ export default function App() {
   const [isBatchRotating, setIsBatchRotating] = useState(false);
   const [exportQuality, setExportQuality] = useState('lossless');
 
-  // Top navigation tabs
+  // Top navigation tabs & deep-link sub-tool jump support
   const [activeTab, setActiveTab] = useState('studio'); // 'studio' | 'compressor' | 'tools' | 'diff'
+  const [toolsActiveSubTab, setToolsActiveSubTab] = useState(null);
+  const [toolsJumpReq, setToolsJumpReq] = useState({ tool: null, seq: 0 });
+
+  // Session Drawer -> Active Tab dispatch queues
+  const [compressorSessionReq, setCompressorSessionReq] = useState({ paths: [], seq: 0 });
+  const [toolsSessionReq, setToolsSessionReq] = useState({ paths: [], seq: 0 });
+  const [diffSessionReq, setDiffSessionReq] = useState({ paths: [], targetSide: null, seq: 0 });
+
+  const handleJumpToJobTab = useCallback((tab, subTab = null) => {
+    if (!tab) return;
+    setActiveTab(tab);
+    if (tab === 'tools' && subTab) {
+      setToolsJumpReq({ tool: subTab, seq: Date.now() });
+    }
+  }, []);
 
   // Custom modal state
   const [modalState, setModalState] = useState({
@@ -126,30 +146,27 @@ export default function App() {
     if (!filePaths || filePaths.length === 0) return;
     setIsImporting(true);
     try {
-      const res = await fetch(`${API_BASE}/api/pages/import`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_paths: filePaths
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.pages && data.pages.length > 0) {
-          setPages(prev => [...prev, ...data.pages]);
+      await runHeavyJob({
+        startEndpoint: '/api/pages/import-job',
+        payload: { file_paths: filePaths },
+        onComplete: (data) => {
+          if (data?.pages && data.pages.length > 0) {
+            setPages(prev => [...prev, ...data.pages]);
+          }
+          recordWorkspaceFiles(filePaths, 'studio');
+        },
+        onConflict: (msg, runningJob) => {
+          showModal({
+            title: t('jobs.busyTitle'),
+            message: t('jobs.busyMsg', { title: runningJob?.title || msg })
+          });
+        },
+        onError: (errMsg) => {
+          showModal({
+            title: t('app.errors.importTitle'),
+            message: errMsg || t('app.errors.importMsg')
+          });
         }
-      } else {
-        const err = await res.json().catch(() => ({}));
-        showModal({
-          title: t('app.errors.importTitle'),
-          message: err.detail || t('app.errors.importMsg')
-        });
-      }
-    } catch (err) {
-      console.error("Error importing files into Studio:", err);
-      showModal({
-        title: t('app.errors.importTitle'),
-        message: t('app.errors.importMsg')
       });
     } finally {
       setIsImporting(false);
@@ -157,20 +174,19 @@ export default function App() {
   };
 
   const handleImportClick = async () => {
-    if (window.electronAPI && window.electronAPI.openFileDialog) {
-      try {
-        const paths = await window.electronAPI.openFileDialog({
-          title: t('scanner.importTitle'),
-          filters: [
-            { name: 'Documentos PDF e Imágenes (PDF, PNG, JPG, WEBP, BMP)', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp'] }
-          ]
-        });
-        if (paths && paths.length > 0) {
-          await importPathsToStudio(paths);
-        }
-      } catch (err) {
-        console.error(err);
+    try {
+      const paths = await pickNativeFiles({
+        title: t('scanner.importTitle'),
+        filters: [
+          { name: 'Documentos PDF e Imágenes (PDF, PNG, JPG, WEBP, BMP)', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp'] }
+        ]
+      });
+      if (paths !== null) {
+        if (paths.length > 0) await importPathsToStudio(paths);
+        return;
       }
+    } catch (err) {
+      console.error(err);
       return;
     }
     const inputEl = document.getElementById('studio-import-input');
@@ -180,9 +196,7 @@ export default function App() {
   const handleDropFiles = async (droppedFiles) => {
     const filesArr = Array.from(droppedFiles || []);
     if (filesArr.length === 0) return;
-    const paths = filesArr
-      .map(f => (window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : f.path))
-      .filter(Boolean);
+    const paths = extractDroppedPaths(filesArr);
 
     if (paths.length === filesArr.length && paths.length > 0) {
       await importPathsToStudio(paths);
@@ -316,40 +330,40 @@ export default function App() {
     try {
       const defaultFilename = `DocScan_${new Date().toISOString().slice(0,19).replace(/[:-]/g,"_")}.pdf`;
 
-      if (
-        (window.electronAPI && window.electronAPI.saveFileDialog) ||
-        (window.pywebview && window.pywebview.api && window.pywebview.api.save_pdf_dialog)
-      ) {
-        const dialogFn = window.electronAPI?.saveFileDialog || window.pywebview?.api?.save_pdf_dialog;
-        const chosenPath = await dialogFn(defaultFilename);
+      if (window.electronAPI && window.electronAPI.saveFileDialog) {
+        const chosenPath = await window.electronAPI.saveFileDialog(defaultFilename);
         if (!chosenPath) {
           setIsExporting(false);
           return;
         }
 
-        const resPath = await fetch(`${API_BASE}/api/export/save-to-path`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        await runHeavyJob({
+          startEndpoint: '/api/export/save-to-path-job',
+          payload: {
             page_ids: idsToExport,
             quality_mode: exportQuality,
             target_path: chosenPath
-          })
+          },
+          onComplete: () => {
+            showModal({
+              title: t('app.errors.exportCompleteTitle'),
+              message: t('app.errors.exportCompleteMsg', { count: idsToExport.length, path: chosenPath }),
+              savedPath: chosenPath
+            });
+          },
+          onConflict: (msg, runningJob) => {
+            showModal({
+              title: t('jobs.busyTitle'),
+              message: t('jobs.busyMsg', { title: runningJob?.title || msg })
+            });
+          },
+          onError: (errMsg) => {
+            showModal({
+              title: t('app.errors.exportErrorTitle'),
+              message: errMsg || t('app.errors.exportErrorMsg')
+            });
+          }
         });
-
-        if (resPath.ok) {
-          showModal({
-            title: t('app.errors.exportCompleteTitle'),
-            message: t('app.errors.exportCompleteMsg', { count: idsToExport.length, path: chosenPath }),
-            savedPath: chosenPath
-          });
-        } else {
-          const err = await resPath.json().catch(() => ({}));
-          showModal({
-            title: t('app.errors.exportErrorTitle'),
-            message: err.detail || t('app.errors.exportErrorMsg')
-          });
-        }
         return;
       }
 
@@ -431,6 +445,24 @@ export default function App() {
     });
   };
 
+  const handleSendSessionFilesToActiveTab = useCallback(
+    (filePaths, targetSide = null) => {
+      if (!filePaths || filePaths.length === 0) return;
+      const now = Date.now();
+      if (activeTab === 'studio') {
+        const valid = filePaths.filter((p) => /\.(pdf|png|jpg|jpeg|webp|bmp)$/i.test(p));
+        if (valid.length > 0) importPathsToStudio(valid);
+      } else if (activeTab === 'compressor') {
+        setCompressorSessionReq({ paths: filePaths, seq: now });
+      } else if (activeTab === 'tools') {
+        setToolsSessionReq({ paths: filePaths, seq: now });
+      } else if (activeTab === 'diff') {
+        setDiffSessionReq({ paths: filePaths, targetSide, seq: now });
+      }
+    },
+    [activeTab]
+  );
+
   // Global Keyboard Shortcuts in Studio Workspace
   useEffect(() => {
     if (activeTab !== 'studio' || inspectingPage || modalState.isOpen) return;
@@ -489,7 +521,7 @@ export default function App() {
         boxShadow: '0 4px 0px 0px rgba(45, 45, 45, 0.12)',
         flexShrink: 0,
         position: 'relative',
-        zIndex: 20,
+        zIndex: 800,
         gap: '12px',
         flexWrap: 'wrap'
       }}>
@@ -520,6 +552,21 @@ export default function App() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {activeJob &&
+              activeJob.status === 'running' &&
+              (activeTab !== activeJob.tab ||
+                (activeJob.tab === 'tools' && activeJob.sub_tab && toolsActiveSubTab !== activeJob.sub_tab)) && (
+                <GlobalJobPill
+                  job={activeJob}
+                  onJumpToTab={handleJumpToJobTab}
+                  onCancel={cancelActiveJob}
+                />
+              )}
+
+            <SessionFilesDrawer
+              activeTab={activeTab}
+              onSendToActiveTab={handleSendSessionFilesToActiveTab}
+            />
             <button 
               onClick={toggleLang}
               style={{
@@ -627,74 +674,106 @@ export default function App() {
         </nav>
       </header>
 
-      {/* Main Content Area based on activeTab */}
+      {/* Main Content Area: All 4 tabs remain mounted so switching tabs never loses state or active background jobs */}
       <div className="studio-layout">
-        {activeTab === 'studio' && (
-          <>
-            {/* Left Sidebar - Scanner Parameters, Report & Export PDF CTA */}
-            <ScannerControls 
-              scanners={scanners}
-              selectedDevice={selectedDevice}
-              setSelectedDevice={setSelectedDevice}
-              dpi={dpi}
-              setDpi={setDpi}
-              colorMode={colorMode}
-              setColorMode={setColorMode}
-              paperSize={paperSize}
-              setPaperSize={setPaperSize}
-              onScan={handleScan}
-              isScanning={isScanning}
-              onImport={handleImportClick}
-              isImporting={isImporting}
-              onRefreshScanners={fetchScanners}
+        <div style={{ display: activeTab === 'studio' ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, width: '100%', height: '100%', overflow: 'hidden' }}>
+          {/* Left Sidebar - Scanner Parameters, Report & Export PDF CTA */}
+          <ScannerControls 
+            scanners={scanners}
+            selectedDevice={selectedDevice}
+            setSelectedDevice={setSelectedDevice}
+            dpi={dpi}
+            setDpi={setDpi}
+            colorMode={colorMode}
+            setColorMode={setColorMode}
+            paperSize={paperSize}
+            setPaperSize={setPaperSize}
+            onScan={handleScan}
+            isScanning={isScanning}
+            onImport={handleImportClick}
+            isImporting={isImporting}
+            onRefreshScanners={fetchScanners}
+            pages={pages}
+            selectedIds={selectedIds}
+            exportQuality={exportQuality}
+            setExportQuality={setExportQuality}
+            onClearSession={handleClearSession}
+            onExport={handleExportPdf}
+            isExporting={isExporting}
+            studioJob={activeJob?.tab === 'studio' ? activeJob : null}
+            onCancelJob={cancelActiveJob}
+            isHeavyBusy={isHeavyBusy}
+            busyTooltip={isHeavyBusy ? t('jobs.busyTooltip', { title: activeJob?.title || '' }) : ''}
+          />
+
+          {/* Workspace Column (100% Exclusively Dedicated to Page Thumbnails Grid) */}
+          <div className="workspace-column">
+            <PageGrid 
               pages={pages}
               selectedIds={selectedIds}
-              exportQuality={exportQuality}
-              setExportQuality={setExportQuality}
-              onClearSession={handleClearSession}
-              onExport={handleExportPdf}
-              isExporting={isExporting}
+              onToggleSelect={handleToggleSelect}
+              onSelectAll={handleSelectAll}
+              onDeselectAll={handleDeselectAll}
+              onDeleteSelected={handleDeleteSelected}
+              onRotateSelected={handleBatchRotateSelected}
+              isBatchRotating={isBatchRotating}
+              onDeleteSingle={handleDeleteSingle}
+              onInspect={handleInspectPage}
+              onDragEnd={handleDragEnd}
+              onImportClick={handleImportClick}
+              onImportPaths={(paths) => importPathsToStudio(paths)}
+              onDropFiles={handleDropFiles}
             />
+          </div>
 
-            {/* Workspace Column (100% Exclusively Dedicated to Page Thumbnails Grid) */}
-            <div className="workspace-column">
-              <PageGrid 
-                pages={pages}
-                selectedIds={selectedIds}
-                onToggleSelect={handleToggleSelect}
-                onSelectAll={handleSelectAll}
-                onDeselectAll={handleDeselectAll}
-                onDeleteSelected={handleDeleteSelected}
-                onRotateSelected={handleBatchRotateSelected}
-                isBatchRotating={isBatchRotating}
-                onDeleteSingle={handleDeleteSingle}
-                onInspect={handleInspectPage}
-                onDragEnd={handleDragEnd}
-                onImportClick={handleImportClick}
-                onDropFiles={handleDropFiles}
-              />
-            </div>
+          {/* Preview Studio Modal */}
+          {inspectingPage && activeTab === 'studio' && (
+            <PreviewStudioModal
+              page={inspectingPage}
+              pageIndex={inspectingPageIndex}
+              totalCount={pages.length}
+              onNavigate={(newIndex) => {
+                if (newIndex >= 0 && newIndex < pages.length && pages[newIndex]) {
+                  setInspectingPageId(pages[newIndex].id);
+                }
+              }}
+              onClose={() => setInspectingPageId(null)}
+              onUpdatePage={handleUpdatePage}
+            />
+          )}
+        </div>
 
-            {/* Preview Studio Modal */}
-            {inspectingPage && (
-              <PreviewStudioModal
-                page={inspectingPage}
-                pageIndex={inspectingPageIndex}
-                totalCount={pages.length}
-                onNavigate={(newIndex) => {
-                  if (newIndex >= 0 && newIndex < pages.length && pages[newIndex]) {
-                    setInspectingPageId(pages[newIndex].id);
-                  }
-                }}
-                onClose={() => setInspectingPageId(null)}
-                onUpdatePage={handleUpdatePage}
-              />
-            )}
-          </>
-        )}
-        {activeTab === 'compressor' && <PdfCompressorView onShowModal={showModal} />}
-        {activeTab === 'tools' && <PdfToolsView onShowModal={showModal} />}
-        {activeTab === 'diff' && <DocumentDiffView onShowModal={showModal} />}
+        <div style={{ display: activeTab === 'compressor' ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, width: '100%', height: '100%', overflow: 'hidden' }}>
+          <ErrorBoundary>
+            <PdfCompressorView
+              onShowModal={showModal}
+              sessionAssignReq={compressorSessionReq}
+            />
+          </ErrorBoundary>
+        </div>
+
+        <div style={{ display: activeTab === 'tools' ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, width: '100%', height: '100%', overflow: 'hidden' }}>
+          <ErrorBoundary>
+            <PdfToolsView
+              onShowModal={showModal}
+              isActiveTab={activeTab === 'tools'}
+              requestedTool={toolsJumpReq.tool}
+              requestedToolSeq={toolsJumpReq.seq}
+              onActiveToolChange={setToolsActiveSubTab}
+              sessionAssignReq={toolsSessionReq}
+            />
+          </ErrorBoundary>
+        </div>
+
+        <div style={{ display: activeTab === 'diff' ? 'flex' : 'none', flex: 1, minWidth: 0, minHeight: 0, width: '100%', height: '100%', overflow: 'hidden' }}>
+          <ErrorBoundary>
+            <DocumentDiffView
+              onShowModal={showModal}
+              isActiveTab={activeTab === 'diff'}
+              sessionAssignReq={diffSessionReq}
+            />
+          </ErrorBoundary>
+        </div>
       </div>
 
       {/* Global Custom Notification / Confirmation Modal */}

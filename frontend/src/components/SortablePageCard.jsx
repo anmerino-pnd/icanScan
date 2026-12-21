@@ -3,6 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Eye, GripVertical, Trash2, Check } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { API_BASE } from '../utils/api';
 
 const SortablePageCard = React.memo(function SortablePageCard({ page, index, isSelected, onToggleSelect, onDelete, onInspect }) {
   const { t } = useLanguage();
@@ -22,10 +23,6 @@ const SortablePageCard = React.memo(function SortablePageCard({ page, index, isS
     position: 'relative',
     zIndex: isDragging ? 999 : 1
   };
-
-  const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-    ? window.location.origin
-    : "http://127.0.0.1:8000";
 
   const sizeMb = ((page.size_kb || 0) / 1024).toFixed(2);
 

@@ -58,3 +58,4 @@ frontend/dist-app/
 # Medium Drafts & Articles
 medium/
 *.medium
+test/

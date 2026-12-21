@@ -1,0 +1,97 @@
+================================================================================
+iCanScan Studio — MICROSOFT STORE LISTING (ENGLISH — en-US)
+Current Version: v1.5.0  |  Last Updated: 2026-12-20
+================================================================================
+Copy and paste each section directly into Microsoft Partner Center (Store listings -> English).
+For version-by-version "What's new in this version", see: store_listing/release_notes.txt
+
+
+--------------------------------------------------------------------------------
+1. PRODUCT DESCRIPTION  (Max 10,000 chars)
+--------------------------------------------------------------------------------
+iCanScan Studio is a 100% private, offline desktop suite for Windows that combines document scanning, precision PDF compression, an 8-in-1 PDF & Office toolkit, and a powerful Document & Code Diff Studio inside a clean, tactile hand-drawn stationery workspace—with zero subscriptions, zero ads, and zero cloud uploads.
+
+Every single document, scan, contract, notebook, and spreadsheet stays strictly on your PC. Whether you are digitizing multi-page paperwork with a USB scanner, shrinking a 150 MB scanned textbook to an exact target megabyte limit, converting PDFs to Word/Excel/PowerPoint, or comparing two versions of a contract or code file side-by-side, iCanScan Studio handles heavy workflows smoothly and privately.
+
+KEY WORKSPACES INCLUDED:
+
+1. Scanning Table & GPU Optical Studio
+• Scan directly from physical Windows WIA USB scanners (150 / 300 / 600 DPI, Color, Grayscale, or crisp B&W) or import existing PDFs and images via Drag & Drop.
+• Reorder sheets freely, batch-rotate selected pages, and fine-tune rotation, brightness, contrast, and B&W document contrast in real time with a 60 FPS GPU preview before exporting a unified PDF.
+
+2. Precision PDF Compressor (Drive 25 MB & Target MB)
+• Choose a custom Target File Size (Target MB) per PDF—or apply one limit across an entire batch—backed by automatic readability-floor protection so typography stays sharp and legible.
+• Includes Lossless structural cleanup, Drive < 25 MB optimization, Balanced Crisp, Maximum Reduction, and a 1-click "Reduce one more step" action that always re-encodes from the original source to prevent generational blur.
+
+3. 8-in-1 PDF & Office Suite
+• Reorder & Rotate PDF pages visually with lazy high-speed thumbnails and Lightbox zoom.
+• Convert bidirectionally between PDF ↔ Word (.docx), PDF ↔ Excel (.xlsx), and PDF ↔ PowerPoint (.pptx).
+• Split PDFs by custom ranges (e.g., 1-3, 4, 5-10) with live visual grouping previews, merge multiple PDFs, extract pages to PNG/JPG (up to 600 DPI), or combine images into a single PDF.
+
+4. Document, Manual & Code Diff Studio
+• Compare Word (.docx), PDF, JSON, XML, Jupyter Notebooks (.ipynb), 40+ programming languages (.py, .js, .ts, .sql, .yaml, .html, etc.), and plain text—even cross-format Word vs. PDF!
+• Inspect Word & PDF manuals with inline images, scroll continuously through pixel-highlighted Visual PDF diffs (Red/Green overlay, A/B Curtain slider, or Side-by-Side), review semantic JSON/XML/table changes, and export Redline PDF, Interactive HTML, Markdown, or .patch reports offline.
+
+BUILT FOR SPEED & EVERYDAY WORKFLOWS:
+• "In My Session" Hover Tray: Hover over the top session clip to multi-select and drag & drop already loaded files across any tab without re-uploading, protected by hardware-aware adaptive caching.
+• Non-Blocking Async Engine: Live progress bars with estimated time remaining (ETA) and instant cancellation on every heavy task.
+• Zero-Credential Sharing: Save outputs directly into your local Google Drive folder or open Google Drive Web, and send documents via Outlook/Windows Mail, Gmail Web, or Outlook Web with instant Ctrl+V attachment.
+
+
+--------------------------------------------------------------------------------
+2. PRODUCT FEATURES  (Up to 20 items, max 200 chars each — 10 homogenized items)
+--------------------------------------------------------------------------------
+1. 100% offline, private, and serverless document processing—your files never leave your PC, with zero ads and zero subscriptions.
+2. Scan from USB WIA scanners or import PDFs/images, reorder pages with drag-and-drop, and fine-tune optical adjustments at 60 FPS.
+3. Custom Target File Size (Target MB) PDF compression per file with automatic readability-floor protection and Drive < 25 MB preset.
+4. 8-in-1 PDF & Office toolkit: reorder/rotate, split by ranges, merge PDFs, extract pages to PNG/JPG, images-to-PDF, and PDF ↔ Word/Excel/PPTX.
+5. Offline Document & Code Diff Studio supporting Word, PDF, cross-format Word vs. PDF, JSON, XML, Jupyter Notebooks (.ipynb), and 40+ code languages.
+6. Continuous-scroll Visual PDF pixel diff (Red/Green highlight, A/B curtain slider, side-by-side) plus inline image viewing for manuals.
+7. Export color-coded Diff reports offline as Redline PDF, Interactive HTML, Markdown, or Unified .patch files.
+8. "In My Session" hover tray with multi-select and drag-and-drop file reuse across all tabs, backed by hardware-aware smart caching.
+9. Live progress bars with smoothed estimated time remaining (ETA), background tab switching, and instant task cancellation.
+10. Direct export to local Google Drive or Drive Web, plus 1-click email sharing via Outlook/Windows Mail, Gmail Web, or Outlook Web.
+
+
+--------------------------------------------------------------------------------
+3. SEARCH TERMS / KEYWORDS  (Max 7 keywords, max 30 chars each)
+--------------------------------------------------------------------------------
+1. pdf scanner
+2. pdf compressor
+3. pdf to word converter
+4. document diff checker
+5. merge split pdf
+6. offline pdf editor
+7. compare pdf word
+
+
+--------------------------------------------------------------------------------
+4. COPYRIGHT AND TRADEMARK INFO  (Max 200 chars)
+--------------------------------------------------------------------------------
+© 2026 Angel Merino. All rights reserved. iCanScan Studio is a trademark of Angel Merino.
+
+
+--------------------------------------------------------------------------------
+5. ADDITIONAL LICENSE TERMS
+--------------------------------------------------------------------------------
+iCanScan Studio is free, open-source software licensed under the Apache License, Version 2.0.
+You may use, modify, and distribute the software in accordance with the Apache 2.0 License terms.
+This software is provided "AS IS", without warranties or conditions of any kind, either express or implied.
+
+Full license text: https://github.com/anmerino-pnd/icanScan/blob/main/LICENSE
+Privacy Policy: https://github.com/anmerino-pnd/icanScan/blob/main/PRIVACY_POLICY.md
+
+
+--------------------------------------------------------------------------------
+6. DEVELOPED BY
+--------------------------------------------------------------------------------
+Angel Merino
+
+
+--------------------------------------------------------------------------------
+7. SUPPORT & STORE METADATA LINKS (Quick Reference)
+--------------------------------------------------------------------------------
+Website / Repository:  https://github.com/anmerino-pnd/icanScan
+Privacy Policy URL:    https://github.com/anmerino-pnd/icanScan/blob/main/PRIVACY_POLICY.md
+Support Contact:       acedeno00@gmail.com
+Category:              Productivity / Utilities & tools

@@ -1,6 +1,6 @@
-# iCanScan Studio (v1.4.0)
+# iCanScan Studio (v1.5.0)
 
-[![Version](https://img.shields.io/badge/Version-1.4.0-ff4d4d?style=for-the-badge)](https://github.com/anmerino-pnd/icanScan)
+[![Version](https://img.shields.io/badge/Version-1.5.0-ff4d4d?style=for-the-badge)](https://github.com/anmerino-pnd/icanScan)
 [![Electron](https://img.shields.io/badge/Electron-43.1.1-2B2E3A?style=for-the-badge&logo=electron&logoColor=9FEAF9)](https://www.electronjs.org/)
 [![React](https://img.shields.io/badge/React-19.2.7-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.139.2-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
@@ -16,7 +16,7 @@ A high-performance, 100% offline, privacy-first desktop application for professi
 
 - [Overview](#overview)
 - [Architecture](#architecture)
-- [Key Features (v1.3.0)](#key-features-v130)
+- [Key Features (v1.5.0)](#key-features-v150)
 - [Technology Stack](#technology-stack)
 - [Project Structure](#project-structure)
 - [Prerequisites](#prerequisites)
@@ -70,15 +70,13 @@ The application operates using a multi-process sidecar architecture communicatin
 
 ---
 
-## Key Features (v1.4.0)
+## Key Features (v1.5.0)
 
-- **Document & Code Diff Studio (`v1.4.0`):** Compare **Word (`.docx`), PDF, JSON, XML, Jupyter Notebooks (`.ipynb`), 40+ source code formats (`.py`, `.js`, `.ts`, `.sql`, `.yaml`, `.html`, etc.), and plain text** completely offline:
-  - **Cross-Format Diff (`Word ↔ PDF`):** Compare a `.docx` contract draft directly against a signed `.pdf`.
-  - **Smart Jupyter Notebook (`.ipynb`) Diff:** Extracts clean cell-by-cell Code & Markdown blocks while ignoring noisy `execution_count` and Base64 image blobs.
-  - **Semantic Structural Inspector:** Exact JSONPath (`$.items[2].price`), XPath + attributes (`/Comprobante/@Total`, ideal for CFDI XML invoices), and Word table cell-by-cell (`Tabla #1 • Fila 2, Col 2`) diffs.
-  - **Visual PDF Pixel-Diff Overlay & Before/After Curtain:** Uses PyMuPDF + OpenCV to highlight visual/signature/layout changes in red/green with an interactive A/B slider.
-  - **Moved-Block Detection (`⇄`), Inline Word/Char Highlights & Offline Report Export:** Export color-coded **PDF Redline**, **Interactive HTML**, **Markdown**, or **Unified `.patch`** reports completely offline.
-- **Legibility-First Progressive PDF Compressor (`v1.4.0`):** Always starts with a **100% lossless structural cleanup** (`subset_fonts()` + stream deflation, also available as a dedicated `Lossless` mode), uses crisp `4:4:4` JPEG chroma preservation (`subsampling=0`), automatically converts grayscale scans stored wastefully as 24-bit RGB to 8-bit luminance (`L`), and applies subtle post-downscale sharpening so small text stays razor-sharp under the **Drive 25 MB** target.
+- **Precision Target Size Compression (`Target MB`) & Stepped Reduction (`v1.5.0`):** Set an exact per-file target weight (or apply a cap across an entire batch) with physical readability-floor protection ($MB_{\text{min}}$), Pilot Sampling + Secant rate control, honest strict `Lossless` structural cleanup, multi-core batched transcoding (`im.reduce` / `im.draft`), and a 1-click **"Reduce one more step"** button that always re-encodes from the original PDF to avoid generational blur.
+- **Hardware-Aware Session Hub & Hover Tray (`v1.5.0`):** Shared $O(1)$ fingerprint cache (`doc_cache.py`) with adaptive RAM/disk LRU budgets (`8 GB / 16 GB / 32 GB+` profiles) and a hover-expanded **"In My Session"** binder tray (`SessionFilesDrawer`) for multi-selecting and dragging files across all 4 tabs without re-uploading.
+- **Non-Blocking Async Job Engine with Live ETA & Universal Cancellation (`v1.5.0`):** Local heavy-task semaphore (`HEAVY_LOCK = 1`), smoothed ETA (`eta_sec`) + progress bars on every heavy task, background tab switching with direct sub-tool return (`GlobalJobPill`), and instant cancellation across 100% of operations (including page-by-page `pdf2docx`).
+- **Zero-Credential Google Drive & Email Sharing (`v1.5.0`):** Auto-detects local Google Drive for Desktop folders for 1-click native saving, opens Google Drive Web with pre-staged files, and shares via Outlook/Windows MAPI (auto-attached) or Gmail Web / Outlook Web using Win32 `CF_HDROP` clipboard placement for instant `Ctrl+V` attachment.
+- **Document, Illustrated Manual & Continuous-Scroll Visual PDF Diff (`v1.5.0`):** Compare **Word (`.docx`), PDF, JSON, XML, Jupyter Notebooks (`.ipynb`), 40+ source code formats, and plain text** completely offline—including **Cross-Format `Word ↔ PDF`**, inline manual images with Lightbox zoom, **continuous vertical scroll Visual PDF pixel diff** (Red/Green overlay, A/B Curtain slider, Side-by-Side), sliding $O(1)$ DOM virtualization for 30,000+ row books, and offline **PDF Redline / Interactive HTML / Markdown / `.patch`** export.
 - **High-Speed Engine & Batch Rotation (`v1.4.0`):** Lossless orthogonal 90°/180°/270° transposes (~10× faster), fast PNG compression (`compress_level=1`), native PyMuPDF `libjpeg-turbo` thumbnails (4×–6× faster) with bounded LRU caching, parallel batch compression & PDF export, and 1-click **Batch Rotate +90°** for multiple selected sheets.
 - **Scan + Import Hybrid Desk:** In addition to capturing from physical WIA scanners, users can **import existing PDFs and images (`.pdf`, `.png`, `.jpg`, `.webp`, `.bmp`)** directly onto the scanning table to rotate, adjust brightness/contrast, apply B&W laser thresholding, reorder sheets, and export unified PDFs.
 - **Universal Native Drag & Drop (`v1.3.0`):** Drag and drop files directly from Windows Explorer into the **Scanning Table**, **Drive 25MB Compressor**, or any active **PDF/Office Tool** powered by Electron's `webUtils.getPathForFile`.
@@ -150,15 +148,25 @@ icanScan/
 ├── src/
 │   └── icanscan/                  # Python FastAPI backend package
 │       ├── main.py                # FastAPI routes, session/cache management, static serving
+│       ├── paths.py               # Centralized %LOCALAPPDATA% cache & log path resolver
+│       ├── doc_cache.py           # Unified O(1) cross-tab session hub & hardware-aware LRU cache
+│       ├── job_manager.py         # Local async heavy-task semaphore, ETA estimator & cancellation
+│       ├── share_helper.py        # Zero-credential Google Drive & Win32 MAPI/CF_HDROP sharing
 │       ├── scanner_wia.py         # Windows Image Acquisition (WIA) hardware driver interface
 │       ├── image_processor.py     # Optical adjustments, thumbnails, and lossless PDF export
-│       ├── pdf_compressor.py      # Legibility-first progressive PDF compressor & ZIP bundler
+│       ├── pdf_compressor.py      # Multi-core Target MB & progressive PDF compressor
 │       ├── pdf_tools.py           # 8-in-1 PDF & Office conversion/manipulation suite
-│       └── diff_engine.py         # Offline Document/Code/Notebook/Visual-PDF Diff Studio engine
+│       └── diff_engine.py         # Offline Document/Manual/Code/Visual-PDF Diff Studio engine
+├── store_listing/                 # Homogenized bilingual (EN/ES) Microsoft Store assets
+│   ├── store_listing_en.txt       # Partner Center listing (English: description, features, keywords, legal)
+│   ├── store_listing_es.txt       # Partner Center listing (Spanish: description, features, keywords, legal)
+│   ├── release_notes.txt          # Cumulative bilingual "What's new" version log
+│   └── screenshots/               # Parity screenshot folders (en/ and es/) with captions
 ├── backend_entry.py               # Standalone PyInstaller entry point with parent-PID watchdog
 ├── icanscan_backend.spec          # PyInstaller build specification (MSIX-hardened & slimmed)
 ├── PRIVACY_POLICY.md              # Bilingual (ES/EN) Microsoft Store Privacy Policy
-├── pyproject.toml                 # Python project metadata (v1.3.0) and dependencies
+├── SPEC.md                        # Technical optimization & feature specification
+├── pyproject.toml                 # Python project metadata (v1.5.0) and dependencies
 ├── uv.lock                        # Deterministic Python lockfile
 ├── LICENSE                        # Apache License 2.0
 └── README.md                      # Project documentation
@@ -229,14 +237,14 @@ cd ..
 
 `iCanScan Studio` includes a complete, reproducible PowerShell pipeline in `scripts/` to build, validate, sign, and locally install the Microsoft Store `.appx` / `.msix` package:
 
-1. **Build and Sign the Store Package (`v1.3.0`):**
+1. **Build and Sign the Store Package (`v1.5.0`):**
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\scripts\build_and_sign_msix.ps1
    ```
    This script:
    - Generates compliant Store tile assets in `frontend/electron/appx/` (excluding `BadgeLogo.png` so `<uap:LockScreen>` is never injected without background tasks).
    - Freezes the Python backend (`icanscan_backend.spec`) into `dist-backend/icanscan-backend/`.
-   - Compiles the React production bundle (`frontend/dist`) and packages `frontend/dist-app/iCanScan Studio 1.3.0.appx` and `.msix`.
+   - Compiles the React production bundle (`frontend/dist`) and packages `frontend/dist-app/iCanScan Studio 1.5.0.appx` and `.msix`.
    - Validates `AppxManifest.xml` and signs the package with `signtool.exe`.
 
 2. **Install Locally on Windows (`Add-AppxPackage`):**

@@ -39,7 +39,19 @@ import {
   Upload
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { useJobs } from '../context/JobContext';
+import { useWorkspaceFiles } from '../context/WorkspaceFilesContext';
 import SketchSelect from './SketchSelect';
+import ProgressBarCard from './ProgressBarCard';
+import ShareOutputMenu from './ShareOutputMenu';
+import { API_BASE } from '../utils/api';
+import {
+  extractDroppedPaths,
+  pickNativeFiles,
+  saveRemoteFile,
+  hasDroppedFilesOrSession,
+  extractSessionDroppedPaths
+} from '../utils/fileActions';
 
 // --- Helper to compress an array of sorted page numbers [1,2,3,5] into "1-3, 5" ---
 function formatPageNumsToRange(nums, totalPages, allWord = 'todas') {
@@ -320,10 +332,6 @@ function SortablePdfPageCard({ page, index, onRotate, onDelete, onInspect, t }) 
     zIndex: isDragging ? 999 : 1
   };
 
-  const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-    ? window.location.origin
-    : "http://127.0.0.1:8000";
-
   return (
     <div 
       ref={setNodeRef} 
@@ -381,6 +389,8 @@ function SortablePdfPageCard({ page, index, onRotate, onDelete, onInspect, t }) 
         <img 
           src={`${API_BASE}${page.url}`} 
           alt={`Page ${page.page_num}`}
+          loading="lazy"
+          decoding="async"
           style={{
             maxWidth: '100%',
             maxHeight: '100%',
@@ -592,7 +602,7 @@ function SortablePdfItem({ item, index, onDelete, apiBase, onInspect, t }) {
               title={t('tools.lightboxPreview')}
             >
               <div style={{ width: '42px', height: '56px', borderRadius: '4px', border: '1px solid var(--border-lead)', overflow: 'hidden', background: '#e5e0d8' }}>
-                <img src={`${apiBase}${pg.url}`} alt={`P.${pg.page_num}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <img src={`${apiBase}${pg.url}`} alt={`P.${pg.page_num}`} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
               </div>
               <span style={{ fontSize: '0.7rem', fontFamily: 'Patrick Hand, cursive', color: 'var(--text-secondary)' }}>P.{pg.page_num}</span>
             </div>
@@ -608,10 +618,39 @@ function SortablePdfItem({ item, index, onDelete, apiBase, onInspect, t }) {
   );
 }
 
-export default function PdfToolsView({ onShowModal }) {
+export default function PdfToolsView({
+  onShowModal,
+  isActiveTab = true,
+  requestedTool = null,
+  requestedToolSeq = 0,
+  onActiveToolChange = null,
+  sessionAssignReq = null
+}) {
   const { t, lang } = useLanguage();
+  const { activeJob, isHeavyBusy, runHeavyJob, cancelActiveJob } = useJobs();
+  const { refreshRecentFiles, recordWorkspaceFiles } = useWorkspaceFiles();
   const [activeTool, setActiveTool] = useState(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const [dragHoverCardId, setDragHoverCardId] = useState(null);
+
+  useEffect(() => {
+    if (onActiveToolChange) {
+      onActiveToolChange(activeTool);
+    }
+  }, [activeTool, onActiveToolChange]);
+
+  useEffect(() => {
+    if (requestedToolSeq > 0 && requestedTool) {
+      setActiveTool(requestedTool);
+    }
+  }, [requestedToolSeq, requestedTool]);
+
+  // Virtualized page windows so 300-page PDFs never mount hundreds of heavy DOM nodes at once
+  const [visibleReorderCount, setVisibleReorderCount] = useState(36);
+  const [visibleExtractCount, setVisibleExtractCount] = useState(48);
+
+  const toolsJob = activeJob?.tab === 'tools' ? activeJob : null;
+  const busyTooltip = isHeavyBusy ? t('jobs.busyTooltip', { title: activeJob?.title || '' }) : '';
 
   // Lightbox Modal state for high-res preview inspection
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -661,10 +700,6 @@ export default function PdfToolsView({ onShowModal }) {
   const [merging, setMerging] = useState(false);
   const [mergedResult, setMergedResult] = useState(null);
 
-  const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-    ? window.location.origin
-    : "http://127.0.0.1:8000";
-
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -699,6 +734,7 @@ export default function PdfToolsView({ onShowModal }) {
   const loadExtractPdf = async (pdfPath) => {
     setExtractPdfPath(pdfPath);
     setExtractZipUrl('');
+    setVisibleExtractCount(48);
     setExtractRange(t('tools.allDefault'));
     fetchPdfInfo(pdfPath, setExtractPdfInfo);
     try {
@@ -710,48 +746,45 @@ export default function PdfToolsView({ onShowModal }) {
       if (res.ok) {
         const data = await res.json();
         setExtractPdfThumbnails(data.pages || []);
+        refreshRecentFiles();
       }
     } catch (err) { console.error(err); }
   };
 
   const handleSelectExtractPdf = async () => {
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.selectPdfBtn'),
-          filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
-          multiSelections: false
-        });
-        if (paths && paths.length > 0) loadExtractPdf(paths[0]);
-      } catch (err) { console.error(err); }
-    } else {
-      document.getElementById("extract-pdf-input").click();
-    }
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.selectPdfBtn'),
+        filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
+        multiSelections: false
+      });
+      if (paths !== null) {
+        if (paths.length > 0) loadExtractPdf(paths[0]);
+        return;
+      }
+    } catch (err) { console.error(err); return; }
+    document.getElementById("extract-pdf-input").click();
   };
 
   const handleSelectSplitPdf = async () => {
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.selectPdfBtn'),
-          filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
-          multiSelections: false
-        });
-        if (paths && paths.length > 0) loadSplitPdf(paths[0]);
-      } catch (err) { console.error(err); }
-    } else {
-      document.getElementById("split-pdf-input").click();
-    }
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.selectPdfBtn'),
+        filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
+        multiSelections: false
+      });
+      if (paths !== null) {
+        if (paths.length > 0) loadSplitPdf(paths[0]);
+        return;
+      }
+    } catch (err) { console.error(err); return; }
+    document.getElementById("split-pdf-input").click();
   };
 
   const handleWebUpload = async (fileList, onPathsReady, onInfoDictReady) => {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
-    const directPaths = files
-      .map(f => (window.electronAPI?.getFilePath ? window.electronAPI.getFilePath(f) : f.path))
-      .filter(Boolean);
+    const directPaths = extractDroppedPaths(files);
     if (directPaths.length === files.length) {
       onPathsReady(directPaths);
       if (directPaths[0] && directPaths[0].toLowerCase().endsWith('.pdf') && onInfoDictReady) {
@@ -780,24 +813,24 @@ export default function PdfToolsView({ onShowModal }) {
 
   // Reorder & Rotate Handlers
   const handleSelectReorderPdf = async () => {
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.selectPdfBtn'),
-          filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
-          multiSelections: false
-        });
-        if (paths && paths.length > 0) loadReorderPdf(paths[0]);
-      } catch (err) { console.error(err); }
-    } else {
-      document.getElementById("reorder-pdf-input").click();
-    }
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.selectPdfBtn'),
+        filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }],
+        multiSelections: false
+      });
+      if (paths !== null) {
+        if (paths.length > 0) loadReorderPdf(paths[0]);
+        return;
+      }
+    } catch (err) { console.error(err); return; }
+    document.getElementById("reorder-pdf-input").click();
   };
 
   const loadReorderPdf = async (pdfPath) => {
     setReorderPdfPath(pdfPath);
     setReorderResultUrl('');
+    setVisibleReorderCount(36);
     const baseName = pdfPath.split(/[/\\]/).pop().replace(/\.[^.]+$/, '');
     if (baseName) {
       setReorderOutputName(`${baseName}_Reordenado.pdf`);
@@ -812,6 +845,7 @@ export default function PdfToolsView({ onShowModal }) {
       if (res.ok) {
         const data = await res.json();
         setReorderPages(data.pages || []);
+        refreshRecentFiles();
       }
     } catch (err) { console.error(err); } finally { setLoadingReorder(false); }
   };
@@ -835,35 +869,51 @@ export default function PdfToolsView({ onShowModal }) {
     setReorderPages(prev => prev.filter(p => p.id !== pageId));
   };
 
+  const runToolJob = async (toolName, payload, onComplete) => {
+    await runHeavyJob({
+      startEndpoint: '/api/tools/start-job',
+      payload: { tool: toolName, payload },
+      onComplete,
+      onConflict: (msg, runningJob) => {
+        if (onShowModal) {
+          onShowModal({
+            title: t('jobs.busyTitle'),
+            message: t('jobs.busyMsg', { title: runningJob?.title || msg })
+          });
+        }
+      },
+      onError: (errMsg) => {
+        if (onShowModal) {
+          onShowModal({
+            title: t('tools.toolErrorTitle'),
+            message: errMsg || t('tools.toolErrorDefault')
+          });
+        }
+      }
+    });
+  };
+
   const handleSaveReorderedPdf = async () => {
     if (reorderPages.length === 0) return;
     setSavingReorder(true);
     try {
-      const res = await fetch(`${API_BASE}/api/tools/reorder-rotate-pdf`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      await runToolJob(
+        'reorder_rotate',
+        {
           pdf_path: reorderPdfPath,
           page_items: reorderPages.map(p => ({ original_index: p.original_index, rotation: p.rotation })),
           output_filename: reorderOutputName
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setReorderResultUrl(data.url);
-        if (onShowModal) {
-          onShowModal({
-            title: t('tools.reorderedSuccessTitle'),
-            message: t('tools.reorderedSuccessMsg', { count: reorderPages.length })
-          });
+        },
+        (data) => {
+          setReorderResultUrl(data?.url || '');
+          if (onShowModal) {
+            onShowModal({
+              title: t('tools.reorderedSuccessTitle'),
+              message: t('tools.reorderedSuccessMsg', { count: reorderPages.length })
+            });
+          }
         }
-      } else {
-        const err = await res.json().catch(() => ({}));
-        onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-      }
-    } catch (err) {
-      console.error(err);
-      onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+      );
     } finally { setSavingReorder(false); }
   };
 
@@ -881,6 +931,7 @@ export default function PdfToolsView({ onShowModal }) {
       if (res.ok) {
         const data = await res.json();
         setSplitThumbnails(data.pages || []);
+        refreshRecentFiles();
       }
     } catch (err) { console.error(err); }
   };
@@ -889,6 +940,7 @@ export default function PdfToolsView({ onShowModal }) {
   const applyConvertSourcePath = (path) => {
     setConvertSourcePath(path);
     setConvertResult(null);
+    recordWorkspaceFiles([path], 'tools');
     const baseName = path.split(/[/\\]/).pop().replace(/\.[^.]+$/, '');
     if (baseName) {
       setConvertOutputName(baseName);
@@ -909,21 +961,18 @@ export default function PdfToolsView({ onShowModal }) {
   };
 
   const handleSelectConvertSource = async () => {
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.selectFileBtn'),
-          filters: getConversionFilters(),
-          multiSelections: false
-        });
-        if (paths && paths.length > 0) {
-          applyConvertSourcePath(paths[0]);
-        }
-      } catch (err) { console.error(err); }
-    } else {
-      document.getElementById("convert-source-input").click();
-    }
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.selectFileBtn'),
+        filters: getConversionFilters(),
+        multiSelections: false
+      });
+      if (paths !== null) {
+        if (paths.length > 0) applyConvertSourcePath(paths[0]);
+        return;
+      }
+    } catch (err) { console.error(err); return; }
+    document.getElementById("convert-source-input").click();
   };
 
   const handleRunConversion = async () => {
@@ -931,63 +980,30 @@ export default function PdfToolsView({ onShowModal }) {
     setConvertingFormat(true);
     setConvertResult(null);
     try {
-      const res = await fetch(`${API_BASE}/api/tools/convert-format`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      await runToolJob(
+        'convert_format',
+        {
           source_path: convertSourcePath,
           conversion_type: convertMode,
           output_filename: convertOutputName
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setConvertResult(data);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-      }
-    } catch (err) {
-      console.error(err);
-      onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+        },
+        (data) => setConvertResult(data)
+      );
     } finally { setConvertingFormat(false); }
   };
 
   const handleDownloadOutput = async (url, filename) => {
-    const saveFn = window.electronAPI?.saveFileDialog || window.pywebview?.api?.save_file_dialog;
-    if (saveFn) {
-      try {
-        const chosenPath = await saveFn(filename);
-        if (chosenPath) {
-          const res = await fetch(`${API_BASE}/api/tools/save-to-path`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ source_url: url, target_path: chosenPath })
-          });
-          if (res.ok && onShowModal) {
-            onShowModal({
-              title: t('tools.savedSuccessTitle'),
-              message: t('tools.savedSuccessMsg', { path: chosenPath }),
-              savedPath: chosenPath
-            });
-          }
-        }
-        return;
-      } catch (err) { console.error(err); }
-    }
-
     try {
-      const res = await fetch(`${API_BASE}${url}`);
-      if (res.ok) {
-        const blob = await res.blob();
-        const blobUrl = window.URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = blobUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        window.URL.revokeObjectURL(blobUrl);
+      const result = await saveRemoteFile({
+        sourceUrl: url,
+        suggestedName: filename
+      });
+      if (result.saved && result.path && onShowModal) {
+        onShowModal({
+          title: t('tools.savedSuccessTitle'),
+          message: t('tools.savedSuccessMsg', { path: result.path }),
+          savedPath: result.path
+        });
       }
     } catch (err) { console.error(err); }
   };
@@ -1062,39 +1078,110 @@ export default function PdfToolsView({ onShowModal }) {
       } catch (e) { console.error(e); }
       return;
     }
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.selectImagesBtn'),
-          filters: [{ name: 'Imágenes (PNG, JPG, WEBP, BMP)', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }]
-        });
-        if (paths && paths.length > 0) await addImageToUnionList(paths);
-      } catch (e) { console.error(e); }
-    } else {
-      document.getElementById("img-to-pdf-input").click();
-    }
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.selectImagesBtn'),
+        filters: [{ name: 'Imágenes (PNG, JPG, WEBP, BMP)', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }]
+      });
+      if (paths !== null) {
+        if (paths.length > 0) await addImageToUnionList(paths);
+        return;
+      }
+    } catch (e) { console.error(e); return; }
+    document.getElementById("img-to-pdf-input").click();
   };
 
   const handleSelectPdfsForMerge = async () => {
-    const openFn = window.electronAPI?.openFileDialog || window.pywebview?.api?.open_pdf_dialog;
-    if (openFn) {
-      try {
-        const paths = await openFn({
-          title: t('tools.addMergePdfsBtn'),
-          filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }]
-        });
-        if (paths && paths.length > 0) addPdfToMergeList(paths);
-      } catch (e) { console.error(e); }
-    } else {
-      document.getElementById("merge-pdf-input").click();
+    try {
+      const paths = await pickNativeFiles({
+        title: t('tools.addMergePdfsBtn'),
+        filters: [{ name: 'Documentos PDF (.pdf)', extensions: ['pdf'] }]
+      });
+      if (paths !== null) {
+        if (paths.length > 0) addPdfToMergeList(paths);
+        return;
+      }
+    } catch (e) { console.error(e); return; }
+    document.getElementById("merge-pdf-input").click();
+  };
+
+  const applyPathsToTool = (toolId, rawPaths) => {
+    const clean = (rawPaths || []).filter(Boolean);
+    if (clean.length === 0 || !toolId) return;
+    const pdfs = clean.filter((p) => /\.pdf$/i.test(p));
+    const imgs = clean.filter((p) => /\.(png|jpg|jpeg|webp|bmp)$/i.test(p));
+
+    if (toolId === 'reorder_rotate' && pdfs[0]) {
+      loadReorderPdf(pdfs[0]);
+    } else if (toolId === 'convert_word') {
+      const match = clean.find((p) => /\.(pdf|docx|doc)$/i.test(p));
+      if (match) {
+        if (/\.(docx|doc)$/i.test(match)) setConvertMode('word_to_pdf');
+        else setConvertMode('pdf_to_word');
+        applyConvertSourcePath(match);
+      }
+    } else if (toolId === 'convert_excel') {
+      const match = clean.find((p) => /\.(pdf|xlsx|xls)$/i.test(p));
+      if (match) {
+        if (/\.(xlsx|xls)$/i.test(match)) setConvertMode('excel_to_pdf');
+        else setConvertMode('pdf_to_excel');
+        applyConvertSourcePath(match);
+      }
+    } else if (toolId === 'convert_pptx') {
+      const match = clean.find((p) => /\.(pdf|pptx|ppt)$/i.test(p));
+      if (match) {
+        if (/\.(pptx|ppt)$/i.test(match)) setConvertMode('pptx_to_pdf');
+        else setConvertMode('pdf_to_pptx');
+        applyConvertSourcePath(match);
+      }
+    } else if (toolId === 'extract_img' && pdfs[0]) {
+      loadExtractPdf(pdfs[0]);
+    } else if (toolId === 'images_to_pdf' && imgs.length > 0) {
+      addImageToUnionList(imgs);
+    } else if (toolId === 'split_pdf' && pdfs[0]) {
+      loadSplitPdf(pdfs[0]);
+    } else if (toolId === 'merge_pdfs' && pdfs.length > 0) {
+      addPdfToMergeList(pdfs);
     }
   };
 
-  // Drag & Drop support onto the active tool
+  useEffect(() => {
+    if (!sessionAssignReq?.seq || !sessionAssignReq?.paths?.length) return;
+    const incoming = sessionAssignReq.paths;
+    if (activeTool) {
+      applyPathsToTool(activeTool, incoming);
+      return;
+    }
+    const allImgs = incoming.every((p) => /\.(png|jpg|jpeg|webp|bmp)$/i.test(p));
+    const allPdfs = incoming.every((p) => /\.pdf$/i.test(p));
+    if (allImgs) {
+      setActiveTool('images_to_pdf');
+      addImageToUnionList(incoming);
+    } else if (allPdfs && incoming.length >= 2) {
+      setActiveTool('merge_pdfs');
+      addPdfToMergeList(incoming);
+    } else if (/\.(docx|doc)$/i.test(incoming[0])) {
+      setActiveTool('convert_word');
+      setConvertMode('word_to_pdf');
+      applyConvertSourcePath(incoming[0]);
+    } else if (/\.(xlsx|xls)$/i.test(incoming[0])) {
+      setActiveTool('convert_excel');
+      setConvertMode('excel_to_pdf');
+      applyConvertSourcePath(incoming[0]);
+    } else if (/\.(pptx|ppt)$/i.test(incoming[0])) {
+      setActiveTool('convert_pptx');
+      setConvertMode('pptx_to_pdf');
+      applyConvertSourcePath(incoming[0]);
+    } else if (allPdfs && incoming[0]) {
+      setActiveTool('reorder_rotate');
+      loadReorderPdf(incoming[0]);
+    }
+  }, [sessionAssignReq?.seq]);
+
+  // Drag & Drop support onto the active tool (from OS Explorer OR Hover Session Drawer!)
   const handleDragOver = (e) => {
     if (!activeTool) return;
-    if (e.dataTransfer?.types?.includes('Files')) {
+    if (hasDroppedFilesOrSession(e.dataTransfer)) {
       e.preventDefault();
       e.stopPropagation();
       if (!isDraggingFiles) setIsDraggingFiles(true);
@@ -1108,6 +1195,14 @@ export default function PdfToolsView({ onShowModal }) {
 
   const handleDrop = (e) => {
     if (!activeTool) return;
+    const sessionPaths = extractSessionDroppedPaths(e.dataTransfer);
+    if (sessionPaths.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFiles(false);
+      applyPathsToTool(activeTool, sessionPaths);
+      return;
+    }
     if (e.dataTransfer?.files?.length > 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -1129,15 +1224,21 @@ export default function PdfToolsView({ onShowModal }) {
     }
   };
 
-  // Memoized page numbers for Extract Images visual thumbnail gallery
+  // Memoized page numbers + O(1) Set/Map lookups so 300-page PDFs never run O(P^2) linear scans!
   const totalExtractPages = extractPdfInfo?.page_count || extractPdfThumbnails.length;
   const selectedExtractPageNums = useMemo(() => {
     return parseExtractPageNums(extractRange, totalExtractPages);
   }, [extractRange, totalExtractPages]);
+  const selectedExtractSet = useMemo(() => new Set(selectedExtractPageNums), [selectedExtractPageNums]);
 
   const parsedSplitGroups = useMemo(() => {
     return parseRangeSpec(splitRanges, splitPdfInfo?.page_count || splitThumbnails.length);
   }, [splitRanges, splitPdfInfo, splitThumbnails.length]);
+  const splitThumbMap = useMemo(() => {
+    const m = new Map();
+    for (const tb of splitThumbnails) m.set(tb.page_num, tb);
+    return m;
+  }, [splitThumbnails]);
 
   const toggleExtractPageNum = (pageNum) => {
     const currentSet = new Set(selectedExtractPageNums);
@@ -1283,24 +1384,78 @@ export default function PdfToolsView({ onShowModal }) {
         )}
       </div>
 
+      {toolsJob && (
+        <div style={{ marginBottom: '20px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <ProgressBarCard job={toolsJob} onCancel={cancelActiveJob} />
+          {!activeTool && toolsJob.sub_tab && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setActiveTool(toolsJob.sub_tab)}
+                className="btn btn-secondary"
+                style={{ padding: '6px 14px', fontSize: '0.95rem', background: '#ffffff' }}
+              >
+                <Eye size={16} color="var(--accent-blue)" />
+                <span>{t('jobs.openRunningToolBtn')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* ================= VIEW 1: TOOL CATALOG DASHBOARD GRID ================= */}
       {!activeTool && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: '24px', width: '100%' }}>
           {toolCards.map((card) => {
             const IconComp = card.icon;
+            const isCardDragTarget = dragHoverCardId === card.id;
             return (
               <div 
                 key={card.id}
+                onDragOver={(e) => {
+                  if (hasDroppedFilesOrSession(e.dataTransfer)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (dragHoverCardId !== card.id) setDragHoverCardId(card.id);
+                  }
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget.contains(e.relatedTarget)) return;
+                  if (dragHoverCardId === card.id) setDragHoverCardId(null);
+                }}
+                onDrop={(e) => {
+                  const sessionPaths = extractSessionDroppedPaths(e.dataTransfer);
+                  if (sessionPaths.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragHoverCardId(null);
+                    setActiveTool(card.id);
+                    applyPathsToTool(card.id, sessionPaths);
+                    return;
+                  }
+                  if (e.dataTransfer?.files?.length > 0) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDragHoverCardId(null);
+                    const dropped = e.dataTransfer.files;
+                    setActiveTool(card.id);
+                    handleWebUpload(dropped, (paths) => applyPathsToTool(card.id, paths));
+                  }
+                }}
                 onClick={() => {
                   setActiveTool(card.id);
-                  setConvertSourcePath('');
-                  setConvertResult(null);
-                  if (card.id === 'convert_word') setConvertMode('pdf_to_word');
-                  if (card.id === 'convert_excel') setConvertMode('pdf_to_excel');
-                  if (card.id === 'convert_pptx') setConvertMode('pdf_to_pptx');
+                  if (toolsJob?.sub_tab !== card.id) {
+                    setConvertSourcePath('');
+                    setConvertResult(null);
+                    if (card.id === 'convert_word') setConvertMode('pdf_to_word');
+                    if (card.id === 'convert_excel') setConvertMode('pdf_to_excel');
+                    if (card.id === 'convert_pptx') setConvertMode('pdf_to_pptx');
+                  }
                 }}
                 className="paper-card-thick tool-card-item"
                 style={{
+                  outline: isCardDragTarget ? `3px dashed ${card.accentColor}` : 'none',
+                  outlineOffset: '3px',
                   padding: '24px',
                   cursor: 'pointer',
                   display: 'flex',
@@ -1384,8 +1539,7 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 2: TOOL 1 - REORDER & ROTATE PDF ================= */}
       {activeTool === 'reorder_rotate' && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
-          <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px', paddingLeft: '16px' }}>
+          <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span className="icon-centered"><RotateCw size={32} color="var(--accent-red)" /></span>
             {t('tools.reorderTitle')}
           </h3>
@@ -1411,12 +1565,12 @@ export default function PdfToolsView({ onShowModal }) {
             </div>
           )}
 
-          {reorderPages.length > 0 && !loadingReorder && (
+          {reorderPages.length > 0 && !loadingReorder && isActiveTab && (
             <>
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleReorderDragEnd}>
-                <SortableContext items={reorderPages.map(p => p.id)} strategy={rectSortingStrategy}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '20px', marginBottom: '28px' }}>
-                    {reorderPages.map((page, index) => (
+                <SortableContext items={reorderPages.slice(0, visibleReorderCount).map(p => p.id)} strategy={rectSortingStrategy}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '20px', marginBottom: '18px' }}>
+                    {reorderPages.slice(0, visibleReorderCount).map((page, index) => (
                       <SortablePdfPageCard 
                         key={page.id} 
                         page={page} 
@@ -1431,6 +1585,29 @@ export default function PdfToolsView({ onShowModal }) {
                 </SortableContext>
               </DndContext>
 
+              {visibleReorderCount < reorderPages.length && (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginBottom: '22px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleReorderCount((c) => Math.min(reorderPages.length, c + 48))}
+                    className="btn btn-secondary"
+                    style={{ padding: '8px 18px', fontSize: '1.02rem' }}
+                  >
+                    {t('workspace.loadMorePages', { shown: visibleReorderCount, total: reorderPages.length })}
+                  </button>
+                  {reorderPages.length <= 320 && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleReorderCount(reorderPages.length)}
+                      className="btn btn-amber"
+                      style={{ padding: '8px 16px', fontSize: '1rem' }}
+                    >
+                      {t('workspace.showAllPages', { total: reorderPages.length })}
+                    </button>
+                  )}
+                </div>
+              )}
+
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px', background: '#fdfbf7', border: '2px solid var(--border-lead)', borderRadius: 'var(--wobbly-sm)', flexWrap: 'wrap', gap: '16px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                   <label style={{ fontWeight: 600, fontSize: '1.15rem' }}>{t('tools.outputNameLabel')}:</label>
@@ -1443,14 +1620,21 @@ export default function PdfToolsView({ onShowModal }) {
                 </div>
 
                 <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-                  <button onClick={handleSaveReorderedPdf} disabled={savingReorder} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                  <button onClick={handleSaveReorderedPdf} disabled={savingReorder || isHeavyBusy} title={busyTooltip} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                     <span className="icon-centered"><Check size={24} /></span> {savingReorder ? t('tools.savingReorderedBtn') : t('tools.saveReorderedBtn')}
                   </button>
 
                   {reorderResultUrl && (
-                    <button onClick={() => handleDownloadOutput(reorderResultUrl, reorderOutputName)} className="btn btn-amber" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                      <span className="icon-centered"><Download size={24} /></span> {t('tools.downloadPdfBtn')}
-                    </button>
+                    <>
+                      <button onClick={() => handleDownloadOutput(reorderResultUrl, reorderOutputName)} className="btn btn-amber" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                        <span className="icon-centered"><Download size={24} /></span> {t('tools.downloadPdfBtn')}
+                      </button>
+                      <ShareOutputMenu
+                        sourceUrl={reorderResultUrl}
+                        suggestedName={reorderOutputName}
+                        onNotify={onShowModal}
+                      />
+                    </>
                   )}
                 </div>
               </div>
@@ -1462,7 +1646,6 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 3: FORMAT CONVERSIONS ================= */}
       {(activeTool === 'convert_word' || activeTool === 'convert_excel' || activeTool === 'convert_pptx') && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
 
           {activeTool === 'convert_word' && (
             <>
@@ -1562,14 +1745,21 @@ export default function PdfToolsView({ onShowModal }) {
             </div>
 
             <div style={{ marginTop: '10px', display: 'flex', gap: '16px', flexWrap: 'wrap' }}>
-              <button onClick={handleRunConversion} disabled={convertingFormat || !convertSourcePath} className="btn btn-primary" style={{ padding: '12px 28px', fontSize: '1.25rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+              <button onClick={handleRunConversion} disabled={convertingFormat || isHeavyBusy || !convertSourcePath} title={busyTooltip} className="btn btn-primary" style={{ padding: '12px 28px', fontSize: '1.25rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                 <span className="icon-centered"><Sparkles size={24} /></span> {convertingFormat ? t('tools.convertingDocBtn') : t('tools.convertDocBtn')}
               </button>
 
               {convertResult && (
-                <button onClick={() => handleDownloadOutput(convertResult.url, convertResult.filename)} className="btn btn-amber" style={{ padding: '12px 28px', fontSize: '1.25rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                  <span className="icon-centered"><Download size={24} /></span> {t('tools.downloadFileBtn', { filename: convertResult.filename, size: convertResult.size_mb })}
-                </button>
+                <>
+                  <button onClick={() => handleDownloadOutput(convertResult.url, convertResult.filename)} className="btn btn-amber" style={{ padding: '12px 28px', fontSize: '1.25rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+                    <span className="icon-centered"><Download size={24} /></span> {t('tools.downloadFileBtn', { filename: convertResult.filename, size: convertResult.size_mb })}
+                  </button>
+                  <ShareOutputMenu
+                    sourceUrl={convertResult.url}
+                    suggestedName={convertResult.filename}
+                    onNotify={onShowModal}
+                  />
+                </>
               )}
             </div>
           </div>
@@ -1579,7 +1769,6 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 4: EXTRACT IMAGES ================= */}
       {activeTool === 'extract_img' && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
           <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span className="icon-centered"><FileImage size={32} color="#8b5cf6" /></span>
             {t('tools.extractTitle')}
@@ -1629,8 +1818,8 @@ export default function PdfToolsView({ onShowModal }) {
             </div>
           </div>
 
-          {/* REAL-TIME INTERACTIVE PAGE THUMBNAIL PREVIEW GALLERY (Click to toggle selection!) */}
-          {extractPdfPath && extractPdfThumbnails.length > 0 && (
+          {/* REAL-TIME INTERACTIVE PAGE THUMBNAIL PREVIEW GALLERY (Virtualized + O(1) Set lookup!) */}
+          {extractPdfPath && extractPdfThumbnails.length > 0 && isActiveTab && (
             <div style={{ marginBottom: '24px', background: '#fdfbf7', padding: '20px', border: '2px solid var(--border-lead)', borderRadius: 'var(--wobbly-sm)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', marginBottom: '14px' }}>
                 <h4 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.4rem', margin: 0, display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1642,10 +1831,18 @@ export default function PdfToolsView({ onShowModal }) {
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '14px', maxHeight: '360px', overflowY: 'auto', paddingRight: '4px' }}>
-                {extractPdfThumbnails.map((thumb) => {
+              <div
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (visibleExtractCount < extractPdfThumbnails.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 120) {
+                    setVisibleExtractCount((c) => Math.min(extractPdfThumbnails.length, c + 48));
+                  }
+                }}
+                style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '14px', maxHeight: '380px', overflowY: 'auto', paddingRight: '4px' }}
+              >
+                {extractPdfThumbnails.slice(0, visibleExtractCount).map((thumb) => {
                   const pNum = thumb.page_num;
-                  const isPageSelected = selectedExtractPageNums.includes(pNum);
+                  const isPageSelected = selectedExtractSet.has(pNum);
                   return (
                     <div 
                       key={pNum} 
@@ -1712,7 +1909,7 @@ export default function PdfToolsView({ onShowModal }) {
                       </button>
 
                       <div style={{ width: '100%', height: '110px', border: '1px solid var(--border-lead)', borderRadius: '4px', overflow: 'hidden', background: '#e5e0d8', marginBottom: '6px' }}>
-                        <img src={`${API_BASE}${thumb.url}`} alt={`P.${pNum}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        <img src={`${API_BASE}${thumb.url}`} alt={`P.${pNum}`} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       </div>
                       <span className="stamp-badge" style={{ background: isPageSelected ? '#8b5cf6' : 'var(--text-muted)', color: '#ffffff', fontSize: '0.75rem', padding: '1px 6px' }}>
                         {t('tools.pageBadge', { num: pNum })}
@@ -1734,31 +1931,26 @@ export default function PdfToolsView({ onShowModal }) {
             if (!extractPdfPath || selectedExtractPageNums.length === 0) return;
             setExtracting(true);
             try {
-              const res = await fetch(`${API_BASE}/api/tools/extract-images`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pdf_path: extractPdfPath, page_range: extractRange, format_type: extractFormat, dpi: extractDpi })
-              });
-              if (res.ok) {
-                const data = await res.json();
-                setExtractZipUrl(data.zip_url || '');
-              } else {
-                const err = await res.json().catch(() => ({}));
-                onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-              }
-            } catch (err) {
-              console.error(err);
-              onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+              await runToolJob(
+                'extract_images',
+                { pdf_path: extractPdfPath, page_range: extractRange, format_type: extractFormat, dpi: extractDpi },
+                (data) => setExtractZipUrl(data?.zip_url || '')
+              );
             } finally { setExtracting(false); }
-          }} disabled={extracting || !extractPdfPath || selectedExtractPageNums.length === 0} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+          }} disabled={extracting || isHeavyBusy || !extractPdfPath || selectedExtractPageNums.length === 0} title={busyTooltip} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
             <span className="icon-centered"><Sparkles size={24} /></span> {extracting ? t('tools.extractingBtn') : t('tools.extractBtn')}
           </button>
 
           {extractZipUrl && (
-            <div style={{ marginTop: '20px' }}>
+            <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button onClick={() => handleDownloadOutput(extractZipUrl, "Imagenes_Extraidas.zip")} className="btn btn-amber" style={{ fontSize: '1.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                 <span className="icon-centered"><Download size={22} /></span> {t('tools.downloadZipBtn')}
               </button>
+              <ShareOutputMenu
+                sourceUrl={extractZipUrl}
+                suggestedName="Imagenes_Extraidas.zip"
+                onNotify={onShowModal}
+              />
             </div>
           )}
         </div>
@@ -1767,7 +1959,6 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 5: IMAGES TO PDF ================= */}
       {activeTool === 'images_to_pdf' && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
           <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span className="icon-centered"><ImageIcon size={32} color="#0d9488" /></span>
             {t('tools.unionTitle')}
@@ -1828,31 +2019,26 @@ export default function PdfToolsView({ onShowModal }) {
             if (selectedImages.length === 0) return;
             setConvertingImages(true);
             try {
-              const res = await fetch(`${API_BASE}/api/tools/images-to-pdf`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ image_paths: selectedImages.map(i => i.path), output_filename: outputPdfName })
-              });
-              if (res.ok) {
-                const data = await res.json();
-                setConvertedPdfUrl(data.url);
-              } else {
-                const err = await res.json().catch(() => ({}));
-                onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-              }
-            } catch (err) {
-              console.error(err);
-              onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+              await runToolJob(
+                'images_to_pdf',
+                { image_paths: selectedImages.map(i => i.path), output_filename: outputPdfName },
+                (data) => setConvertedPdfUrl(data?.url || '')
+              );
             } finally { setConvertingImages(false); }
-          }} disabled={convertingImages || selectedImages.length === 0} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+          }} disabled={convertingImages || isHeavyBusy || selectedImages.length === 0} title={busyTooltip} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
             <span className="icon-centered"><Sparkles size={24} /></span> {convertingImages ? t('tools.convertingBtn') : t('tools.convertBtn')}
           </button>
 
           {convertedPdfUrl && (
-            <div style={{ marginTop: '20px' }}>
+            <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button onClick={() => handleDownloadOutput(convertedPdfUrl, outputPdfName)} className="btn btn-amber" style={{ fontSize: '1.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                 <span className="icon-centered"><Download size={22} /></span> {t('tools.downloadPdfBtn')}
               </button>
+              <ShareOutputMenu
+                sourceUrl={convertedPdfUrl}
+                suggestedName={outputPdfName}
+                onNotify={onShowModal}
+              />
             </div>
           )}
         </div>
@@ -1861,7 +2047,6 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 6: SPLIT PDF ================= */}
       {activeTool === 'split_pdf' && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
           <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span className="icon-centered"><Scissors size={32} color="#e11d48" /></span>
             {t('tools.splitTitle')}
@@ -1894,8 +2079,8 @@ export default function PdfToolsView({ onShowModal }) {
             />
           </div>
 
-          {/* LIVE VISUAL GROUPING PREVIEW CARDS */}
-          {splitPdfPath && splitThumbnails.length > 0 && (
+          {/* LIVE VISUAL GROUPING PREVIEW CARDS (O(1) Map lookup + Capped preview strip!) */}
+          {splitPdfPath && splitThumbnails.length > 0 && isActiveTab && (
             <div style={{ marginBottom: '28px' }}>
               <h4 style={{ fontFamily: 'Kalam, cursive', fontSize: '1.4rem', margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <span className="icon-centered"><Layers size={24} color="var(--accent-red)" /></span>
@@ -1903,7 +2088,7 @@ export default function PdfToolsView({ onShowModal }) {
               </h4>
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
-                {parsedSplitGroups.map((group, gIdx) => (
+                {parsedSplitGroups.slice(0, 36).map((group, gIdx) => (
                   <div 
                     key={gIdx} 
                     style={{
@@ -1932,8 +2117,8 @@ export default function PdfToolsView({ onShowModal }) {
                       </h5>
 
                       <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '8px' }}>
-                        {group.pages.map((pNum) => {
-                          const thumb = splitThumbnails.find(t => t.page_num === pNum);
+                        {group.pages.slice(0, 10).map((pNum) => {
+                          const thumb = splitThumbMap.get(pNum);
                           return (
                             <div 
                               key={pNum} 
@@ -1943,7 +2128,7 @@ export default function PdfToolsView({ onShowModal }) {
                             >
                               <div style={{ width: '60px', height: '80px', border: '1px solid var(--border-lead)', borderRadius: '4px', overflow: 'hidden', background: '#e5e0d8' }}>
                                 {thumb ? (
-                                  <img src={`${API_BASE}${thumb.url}`} alt={`P.${pNum}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  <img src={`${API_BASE}${thumb.url}`} alt={`P.${pNum}`} loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                 ) : (
                                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', fontSize: '0.8rem' }}>
                                     #{pNum}
@@ -1954,6 +2139,11 @@ export default function PdfToolsView({ onShowModal }) {
                             </div>
                           );
                         })}
+                        {group.pages.length > 10 && (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 10px', background: 'var(--bg-muted)', border: '1px solid var(--border-lead)', borderRadius: '4px', fontFamily: 'Kalam, cursive', fontSize: '0.85rem', flexShrink: 0 }}>
+                            +{group.pages.length - 10}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1966,31 +2156,26 @@ export default function PdfToolsView({ onShowModal }) {
             if (!splitPdfPath) return;
             setSplitting(true);
             try {
-              const res = await fetch(`${API_BASE}/api/tools/split-pdf`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pdf_path: splitPdfPath, range_spec: splitRanges })
-              });
-              if (res.ok) {
-                const data = await res.json();
-                setSplitZipUrl(data.zip_url || '');
-              } else {
-                const err = await res.json().catch(() => ({}));
-                onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-              }
-            } catch (err) {
-              console.error(err);
-              onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+              await runToolJob(
+                'split_pdf',
+                { pdf_path: splitPdfPath, range_spec: splitRanges },
+                (data) => setSplitZipUrl(data?.zip_url || '')
+              );
             } finally { setSplitting(false); }
-          }} disabled={splitting || !splitPdfPath} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+          }} disabled={splitting || isHeavyBusy || !splitPdfPath} title={busyTooltip} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
             <span className="icon-centered"><Scissors size={24} /></span> {splitting ? t('tools.splittingBtn') : t('tools.splitBtn')}
           </button>
 
           {splitZipUrl && (
-            <div style={{ marginTop: '20px' }}>
+            <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button onClick={() => handleDownloadOutput(splitZipUrl, "Extractos_PDF.zip")} className="btn btn-amber" style={{ fontSize: '1.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                 <span className="icon-centered"><Download size={22} /></span> {t('tools.downloadSplitZipBtn')}
               </button>
+              <ShareOutputMenu
+                sourceUrl={splitZipUrl}
+                suggestedName="Extractos_PDF.zip"
+                onNotify={onShowModal}
+              />
             </div>
           )}
         </div>
@@ -1999,7 +2184,6 @@ export default function PdfToolsView({ onShowModal }) {
       {/* ================= VIEW 7: MERGE PDFS ================= */}
       {activeTool === 'merge_pdfs' && (
         <div className="paper-card-thick" style={{ padding: '28px', background: 'var(--bg-surface)', width: '100%', boxSizing: 'border-box', position: 'relative' }}>
-          <div className="tack-decoration" />
           <h3 style={{ fontSize: '1.8rem', fontFamily: 'Kalam, cursive', margin: '0 0 12px 0', display: 'flex', alignItems: 'center', gap: '12px' }}>
             <span className="icon-centered"><Layers size={32} color="#4f46e5" /></span>
             {t('tools.mergeTitle')}
@@ -2061,31 +2245,26 @@ export default function PdfToolsView({ onShowModal }) {
             if (selectedMergePdfs.length < 2) return;
             setMerging(true);
             try {
-              const res = await fetch(`${API_BASE}/api/tools/merge-pdfs`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ pdf_paths: selectedMergePdfs.map(p => p.path), output_filename: mergeOutputName })
-              });
-              if (res.ok) {
-                const data = await res.json();
-                setMergedResult(data);
-              } else {
-                const err = await res.json().catch(() => ({}));
-                onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: err.detail || t('tools.toolErrorDefault') });
-              }
-            } catch (err) {
-              console.error(err);
-              onShowModal && onShowModal({ title: t('tools.toolErrorTitle'), message: t('tools.toolErrorDefault') });
+              await runToolJob(
+                'merge_pdfs',
+                { pdf_paths: selectedMergePdfs.map(p => p.path), output_filename: mergeOutputName },
+                (data) => setMergedResult(data)
+              );
             } finally { setMerging(false); }
-          }} disabled={merging || selectedMergePdfs.length < 2} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
+          }} disabled={merging || isHeavyBusy || selectedMergePdfs.length < 2} title={busyTooltip} className="btn btn-primary" style={{ fontSize: '1.25rem', padding: '12px 24px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
             <span className="icon-centered"><Layers size={24} /></span> {merging ? t('tools.mergingBtn') : t('tools.mergeBtn')}
           </button>
 
           {mergedResult && (
-            <div style={{ marginTop: '20px' }}>
+            <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <button onClick={() => handleDownloadOutput(mergedResult.url, mergeOutputName)} className="btn btn-amber" style={{ fontSize: '1.2rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
                 <span className="icon-centered"><Download size={22} /></span> {t('tools.downloadMergedBtn')}
               </button>
+              <ShareOutputMenu
+                sourceUrl={mergedResult.url}
+                suggestedName={mergeOutputName}
+                onNotify={onShowModal}
+              />
             </div>
           )}
         </div>

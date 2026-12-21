@@ -13,6 +13,7 @@ import {
 import { CheckSquare, FileText, Square, Trash2, FolderOpen, UploadCloud, RotateCw } from 'lucide-react';
 import SortablePageCard from './SortablePageCard';
 import { useLanguage } from '../i18n/LanguageContext';
+import { hasDroppedFilesOrSession, extractSessionDroppedPaths } from '../utils/fileActions';
 
 export default function PageGrid({ 
   pages, 
@@ -27,6 +28,7 @@ export default function PageGrid({
   onInspect,
   onDragEnd,
   onImportClick,
+  onImportPaths,
   onDropFiles
 }) {
   const sensors = useSensors(
@@ -40,7 +42,7 @@ export default function PageGrid({
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
 
   const handleFileDragOver = (e) => {
-    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+    if (hasDroppedFilesOrSession(e.dataTransfer)) {
       e.preventDefault();
       e.stopPropagation();
       if (!isDraggingFiles) setIsDraggingFiles(true);
@@ -53,6 +55,17 @@ export default function PageGrid({
   };
 
   const handleFileDrop = (e) => {
+    const sessionPaths = extractSessionDroppedPaths(e.dataTransfer);
+    if (sessionPaths.length > 0) {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDraggingFiles(false);
+      const valid = sessionPaths.filter((p) => /\.(pdf|png|jpg|jpeg|webp|bmp)$/i.test(p));
+      if (valid.length > 0 && onImportPaths) {
+        onImportPaths(valid);
+      }
+      return;
+    }
     if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
       e.preventDefault();
       e.stopPropagation();

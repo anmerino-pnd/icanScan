@@ -1,0 +1,38 @@
+================================================================================
+iCanScan Studio — HISTORIAL DE NOTAS DE VERSIÓN (MICROSOFT STORE / RELEASE NOTES)
+================================================================================
+Instrucciones:
+- Añade cada nueva versión ARRIBA de la anterior para mantener el historial cronológico.
+- Los bloques "COPY & PASTE" están calibrados por debajo del límite de 1,500 caracteres
+  de Microsoft Partner Center ("What's new in this version" / "Novedades de esta versión").
+
+
+################################################################################
+VERSIÓN 1.5.0  (2026-12-20)
+################################################################################
+
+--------------------------------------------------------------------------------
+[ENGLISH — COPY & PASTE FOR MICROSOFT STORE ("What's new in this version")]
+--------------------------------------------------------------------------------
+What's new in iCanScan Studio v1.5.0:
+
+• Custom Target Size Compression (Target MB): Set an exact target weight per PDF—or apply one limit to a whole batch—with readability-floor protection so text stays sharp, plus 1-click stepped reduction without generational loss.
+• Ultra-Fast Engine & Live ETA Progress: Heavy 150 MB+ PDFs now load instantaneously across Drive Compression, PDF Tools, and Document Diff. Every task runs asynchronously with a live progress bar, estimated time remaining (ETA), and instant cancellation.
+• "In My Session" Hover Tray: Hover over the new top session clip to multi-select and drag & drop loaded files straight into any tool without browsing again, backed by hardware-aware smart caching.
+• Illustrated Diff & Continuous-Scroll Visual PDF: Compare Word and PDF manuals with inline images, scroll continuously through pixel-highlighted Visual PDF diffs, and expand your workspace with Maximize mode.
+• Save to Google Drive & Share via Email: Export directly to local Google Drive or Drive Web, and share via Outlook/Windows Mail, Gmail Web, or Outlook Web with instant Ctrl+V attachment—100% local and serverless.
+• Polished Stationery UI: Refined hand-drawn card corners, clean popovers, and fixed scanner optical controls when rotating pages.
+--------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+[ESPAÑOL — COPIAR Y PEGAR PARA MICROSOFT STORE ("Novedades de esta versión")]
+--------------------------------------------------------------------------------
+Novedades en iCanScan Studio v1.5.0:
+
+• Compresión por Peso Objetivo (Target MB): Define el peso exacto que deseas para cada PDF —o aplica un límite a todo el lote— con protección automática de piso mínimo de legibilidad para que el texto nunca se difumine, además del botón «Reducir un paso más» sin pérdida generacional.
+• Motor Ultra-Rápido y Tiempo Estimado (ETA): Libros y escaneos pesados de más de 150 MB ahora cargan al instante en Compresión Drive, Herramientas PDF y Comparador. Todos los procesos incluyen barra de progreso en vivo, tiempo estimado restante (ETA) y botón de cancelación inmediata.
+• Bandeja Hover «En mi sesión»: Pasa el cursor sobre el nuevo clip superior para seleccionar uno o varios archivos ya usados y arrastrarlos (Drag & Drop) directo a cualquier herramienta sin volver a subirlos, con caché inteligente adaptada a la RAM de tu equipo.
+• Diff Ilustrado y Visual PDF con Scroll Continuo: Compara manuales Word y PDF viendo sus imágenes intercaladas, revisa diferencias visuales en PDF desplazándote cómodamente con scroll continuo y aprovecha el nuevo modo Maximizar.
+• Guardar en Google Drive y Enviar por Correo: Guarda directo en tu Google Drive local o Drive Web, y envía archivos por tu app de correo, Gmail Web u Outlook Web adjuntando al instante con Ctrl+V — 100% privado y serverless.
+• Diseño de Papelería Pulido: Esquinas artesanales calibradas sin recortes y panel óptico del escáner fijo al rotar hojas.
+--------------------------------------------------------------------------------

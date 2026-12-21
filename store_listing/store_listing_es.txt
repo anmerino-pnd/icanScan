@@ -1,0 +1,97 @@
+================================================================================
+iCanScan Studio — FICHA DE MICROSOFT STORE (ESPAÑOL — es-MX / es-ES)
+Versión actual: v1.5.0  |  Última actualización: 2026-12-20
+================================================================================
+Copia y pega cada sección directamente en Microsoft Partner Center (Store listings -> Español).
+Para el historial de «Novedades de esta versión», consulta: store_listing/release_notes.txt
+
+
+--------------------------------------------------------------------------------
+1. DESCRIPCIÓN DEL PRODUCTO  (Máx. 10,000 caracteres)
+--------------------------------------------------------------------------------
+iCanScan Studio es una suite de escritorio 100% privada y sin conexión para Windows que reúne escaneo de documentos, compresión PDF de precisión, un kit 8-en-1 de herramientas PDF y Office, y un potente comparador de documentos y código dentro de una interfaz artesanal estilo papelería — sin suscripciones, sin anuncios y sin subir archivos a la nube.
+
+Cada documento, escaneo, contrato, manual, libreta de código u hoja de cálculo permanece estrictamente en tu computadora. Ya sea que necesites digitalizar documentos desde un escáner USB, reducir un libro escaneado de 150 MB a un peso objetivo exacto en megabytes, convertir PDF a Word/Excel/PowerPoint o comparar dos versiones de un contrato o código lado a lado, iCanScan Studio procesa trabajos pesados de forma rápida y privada.
+
+ESPACIOS DE TRABAJO INCLUIDOS:
+
+1. Mesa de Escaneo y Estudio Óptico por GPU
+• Escanea directo desde escáneres USB Windows WIA (150 / 300 / 600 DPI, Color, Escala de Grises o Blanco y Negro nítido) o importa archivos PDF e imágenes arrastrando y soltando (Drag & Drop).
+• Reordena hojas libremente, rota páginas en lote y ajusta rotación, brillo, contraste y filtro B&N en tiempo real a 60 FPS antes de exportar tu PDF unificado.
+
+2. Compresor PDF de Precisión (Drive 25 MB y Peso Objetivo)
+• Define un Peso Objetivo exacto (Target MB) individual por cada PDF —o aplica un límite común a todo un lote— con protección automática de piso mínimo de legibilidad para que el texto se mantenga siempre nítido.
+• Incluye limpieza estructural Sin Pérdida (Lossless), perfil Drive < 25 MB, Balanceado Nítido, Reducción Máxima y el botón «Reducir un paso más» que recompila siempre desde el original sin pérdida generacional.
+
+3. Suite PDF y Office 8-en-1
+• Reordena y rota páginas de PDF visualmente con miniaturas ultrarrápidas bajo demanda y vista ampliada Lightbox.
+• Convierte de forma bidireccional entre PDF ↔ Word (.docx), PDF ↔ Excel (.xlsx) y PDF ↔ PowerPoint (.pptx).
+• Divide PDFs por rangos personalizados (ej. 1-3, 4, 5-10) con vista previa visual por grupos, combina múltiples PDFs, extrae páginas a PNG/JPG (hasta 600 DPI) o une imágenes en un solo PDF.
+
+4. Comparador de Documentos, Manuales y Código (Diff Studio)
+• Compara Word (.docx), PDF, JSON, XML, Jupyter Notebooks (.ipynb), más de 40 lenguajes de programación (.py, .js, .ts, .sql, .yaml, .html, etc.) y texto plano — ¡incluso en formato cruzado Word contra PDF!
+• Revisa manuales Word y PDF con sus imágenes intercaladas, navega con scroll continuo las diferencias visuales píxel por píxel en PDF (resaltado Rojo/Verde, cortina deslizable A/B o lado a lado), inspecciona cambios semánticos en JSON/XML/tablas y exporta reportes en PDF Redline, HTML interactivo, Markdown o .patch sin internet.
+
+DISEÑADO PARA VELOCIDAD Y FLUJO DIARIO:
+• Bandeja Hover «En mi sesión»: Pasa el cursor por el clip superior para seleccionar uno o varios archivos ya cargados y arrastrarlos entre pestañas sin volver a buscarlos, con caché adaptativa según la RAM de tu equipo.
+• Motor Asíncrono sin Bloqueos: Barras de progreso en vivo con tiempo estimado restante (ETA) y botón de cancelación inmediata en toda operación pesada.
+• Envío sin Credenciales: Guarda directo en tu carpeta local de Google Drive o Google Drive Web, y envía tus documentos por Outlook/Correo de Windows, Gmail Web u Outlook Web adjuntando al instante con Ctrl+V.
+
+
+--------------------------------------------------------------------------------
+2. CARACTERÍSTICAS DEL PRODUCTO  (Hasta 20 elementos, máx. 200 caracteres c/u — 10 elementos homologados)
+--------------------------------------------------------------------------------
+1. Procesamiento 100% local, privado y sin servidores: tus archivos jamás salen de tu PC, sin anuncios ni suscripciones.
+2. Escanea desde escáneres USB WIA o importa PDF/imágenes, reordena hojas arrastrando y aplica ajustes ópticos en vivo a 60 FPS.
+3. Compresión PDF por Peso Objetivo (Target MB) individual con protección automática de legibilidad y modo rápido Drive < 25 MB.
+4. Suite PDF y Office 8-en-1: reordenar/rotar, dividir por rangos, unir PDFs, extraer páginas a PNG/JPG, imágenes a PDF y PDF ↔ Word/Excel/PPTX.
+5. Comparador offline de Word, PDF, cruce Word vs. PDF, JSON, XML, Jupyter Notebooks (.ipynb) y más de 40 lenguajes de código.
+6. Diff Visual PDF con scroll continuo (resaltado Rojo/Verde, cortina deslizable A/B y lado a lado) e imágenes intercaladas en manuales.
+7. Exporta reportes de diferencias offline en PDF Redline, HTML interactivo, Markdown o archivo Unified .patch.
+8. Bandeja hover «En mi sesión» con selección múltiple y Drag & Drop entre pestañas, respaldada por caché inteligente según tu hardware.
+9. Barras de progreso en vivo con tiempo estimado restante (ETA), cambio libre entre pestañas y cancelación inmediata en cada proceso.
+10. Guardado directo en Google Drive local o Drive Web, además de envío por Outlook/Correo de Windows, Gmail Web u Outlook Web.
+
+
+--------------------------------------------------------------------------------
+3. PALABRAS CLAVE / KEYWORDS  (Máx. 7 palabras clave, máx. 30 caracteres c/u)
+--------------------------------------------------------------------------------
+1. escaner pdf
+2. comprimir pdf
+3. convertir pdf a word
+4. comparar documentos pdf
+5. unir dividir pdf
+6. editor pdf sin internet
+7. diferencias word pdf
+
+
+--------------------------------------------------------------------------------
+4. INFORMACIÓN DE DERECHOS DE AUTOR Y MARCAS COMERCIALES  (Máx. 200 caracteres)
+--------------------------------------------------------------------------------
+© 2026 Angel Merino. Todos los derechos reservados. iCanScan Studio es una marca de Angel Merino.
+
+
+--------------------------------------------------------------------------------
+5. TÉRMINOS DE LICENCIA ADICIONALES
+--------------------------------------------------------------------------------
+iCanScan Studio es software gratuito y de código abierto distribuido bajo la Licencia Apache, Versión 2.0.
+Puedes usar, modificar y distribuir este software conforme a los términos de la Licencia Apache 2.0.
+El software se proporciona «TAL CUAL», sin garantías ni condiciones de ningún tipo, expresas o implícitas.
+
+Texto completo de la licencia: https://github.com/anmerino-pnd/icanScan/blob/main/LICENSE
+Política de Privacidad: https://github.com/anmerino-pnd/icanScan/blob/main/PRIVACY_POLICY.md
+
+
+--------------------------------------------------------------------------------
+6. DESARROLLADO POR  (Developed by)
+--------------------------------------------------------------------------------
+Angel Merino
+
+
+--------------------------------------------------------------------------------
+7. ENLACES DE SOPORTE Y METADATOS DE TIENDA (Referencia Rápida)
+--------------------------------------------------------------------------------
+Sitio web / Repositorio:   https://github.com/anmerino-pnd/icanScan
+URL Política de Privacidad: https://github.com/anmerino-pnd/icanScan/blob/main/PRIVACY_POLICY.md
+Contacto de soporte:       acedeno00@gmail.com
+Categoría:                 Productividad / Utilidades y herramientas

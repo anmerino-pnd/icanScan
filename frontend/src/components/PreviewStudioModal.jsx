@@ -16,6 +16,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { API_BASE } from '../utils/api';
 
 export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, onClose, onUpdatePage, onNavigate }) {
   const { t } = useLanguage();
@@ -40,10 +41,6 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
   // Sequence guard: tracks the latest request to discard stale responses (H7/Priority 4)
   const requestSeqRef = useRef(0);
   const abortControllerRef = useRef(null);
-
-  const API_BASE = typeof window !== 'undefined' && window.location.protocol.startsWith('http')
-    ? window.location.origin
-    : "http://127.0.0.1:8000";
 
   // Fix 1: Extract hasChanges to component level via useMemo
   const hasChanges = useMemo(() =>
@@ -240,7 +237,6 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
     cssFilterParts.push('grayscale(100%) contrast(220%)');
   }
   const cssFilter = cssFilterParts.join(' ');
-  const cssTransform = `scale(${zoom}) rotate(${deltaRotation}deg)`;
 
   // Build image src — use LQIP displaySrc
   const resolvedSrc = (displaySrc || page.preview_url);
@@ -273,6 +269,25 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
             </span>
 
             <h3 style={{ fontSize: '1.4rem', margin: 0, fontFamily: 'Kalam, cursive' }}>{t('studio.title')}</h3>
+            {hasChanges && !showDiscardConfirm && !isApplying && (
+              <span style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '3px 10px',
+                background: 'var(--bg-postit)',
+                borderRadius: 'var(--wobbly-pill)',
+                border: '2px solid var(--border-lead)',
+                fontSize: '0.88rem',
+                fontFamily: 'Patrick Hand, cursive',
+                color: 'var(--text-primary)',
+                fontWeight: 600,
+                whiteSpace: 'nowrap'
+              }}>
+                <AlertTriangle size={14} color="var(--accent-red)" />
+                {t('studio.unsavedChanges')}
+              </span>
+            )}
             {isApplying && (
               <span style={{ fontSize: '0.95rem', color: 'var(--accent-blue)', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, fontFamily: 'Patrick Hand, cursive' }}>
                 <RefreshCcw size={16} className="animate-spin" /> {t('studio.syncing')}
@@ -422,51 +437,33 @@ export default function PreviewStudioModal({ page, pageIndex, totalCount = 1, on
         </div>
       </div>
 
-      {/* Right Inspector Panel - Sketchbook Notes */}
+      {/* Right Inspector Panel - Fixed vertical positions: rotating portrait <-> landscape NEVER shifts controls */}
       <aside className="paper-card-thick studio-modal-aside">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <h4 style={{ fontSize: '1.4rem', fontFamily: 'Kalam, cursive' }}>{t('studio.opticalParams')}</h4>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <h4 style={{ fontSize: '1.4rem', fontFamily: 'Kalam, cursive', margin: 0 }}>{t('studio.opticalParams')}</h4>
           <button onClick={handleCloseAttempt} className="btn btn-secondary" style={{ padding: '8px' }} title={t('modal.close')}>
             <X size={20} />
           </button>
         </div>
 
-        {/* Unsaved Changes Indicator */}
-        {hasChanges && !showDiscardConfirm && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '8px 12px',
-            background: 'var(--bg-postit)',
-            borderRadius: '8px',
-            border: '2px solid var(--border-lead)',
-            fontSize: '0.9rem',
-            fontFamily: 'Patrick Hand, cursive',
-            color: 'var(--text-primary)',
-            fontWeight: 600
-          }}>
-            <AlertTriangle size={16} color="var(--accent-red)" />
-            {t('studio.unsavedChanges')}
-          </div>
-        )}
-
         {/* Page Metadata Box */}
         <div className="postit-card" style={{
-          padding: '14px',
-          fontSize: '1rem',
+          padding: '13px 14px',
+          fontSize: '0.98rem',
           color: 'var(--text-primary)',
-          transform: 'rotate(1deg)'
+          transform: 'rotate(0.5deg)',
+          margin: '0 2px',
+          flexShrink: 0
         }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '6px', whiteSpace: 'nowrap' }}>
             <span>{t('studio.captureRes')}</span>
             <strong style={{ fontFamily: 'Kalam, cursive' }}>{page.dpi} DPI</strong>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '6px', whiteSpace: 'nowrap' }}>
             <span>{t('studio.physDim')}</span>
             <strong style={{ fontFamily: 'Kalam, cursive' }}>{page.width} × {page.height} px</strong>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', whiteSpace: 'nowrap' }}>
             <span>{t('studio.cacheWeight')}</span>
             <strong style={{ color: 'var(--accent-blue)', fontFamily: 'Kalam, cursive' }}>{((page.size_kb || 0) / 1024).toFixed(2)} MB</strong>
           </div>

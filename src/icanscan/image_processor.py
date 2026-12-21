@@ -3,7 +3,7 @@ import io
 import logging
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Tuple, Optional
+from typing import List, Tuple, Optional, Callable
 from PIL import Image, ImageEnhance
 import img2pdf
 
@@ -111,6 +111,7 @@ def export_to_pdf(
     output_pdf_path: str,
     quality_mode: str = "lossless",
     dpis: Optional[List[int]] = None,
+    progress_cb: Optional[Callable[[int, int, str], None]] = None,
 ) -> str:
     """
     Export an ordered list of image file paths into a multi-page PDF document.
@@ -123,28 +124,52 @@ def export_to_pdf(
     if not valid_paths:
         raise ValueError("None of the specified page image paths exist on disk")
 
+    total = len(valid_paths)
     os.makedirs(os.path.dirname(os.path.abspath(output_pdf_path)), exist_ok=True)
+    tmp_out = f"{output_pdf_path}.part"
 
-    if quality_mode == "lossless":
-        logger.info(f"Generating Lossless PDF with {len(valid_paths)} pages using img2pdf...")
-        with open(output_pdf_path, "wb") as f_out:
-            f_out.write(img2pdf.convert(valid_paths))
-    else:
-        logger.info(f"Generating High Quality (Optimized) PDF with {len(valid_paths)} pages...")
-        # Stream JPEGs to a temporary folder in parallel to avoid holding hundreds of MBs in RAM
-        with tempfile.TemporaryDirectory(prefix="icanscan_export_") as tmp_dir:
-            tasks = [
-                (p, os.path.join(tmp_dir, f"page_{idx:05d}.jpg"))
-                for idx, p in enumerate(valid_paths)
-            ]
-            workers = min(4, max(1, os.cpu_count() or 2), len(tasks))
-            if workers > 1:
-                with ThreadPoolExecutor(max_workers=workers) as ex:
-                    jpeg_paths = list(ex.map(_encode_single_jpeg, tasks))
-            else:
-                jpeg_paths = [_encode_single_jpeg(t) for t in tasks]
+    try:
+        if quality_mode == "lossless":
+            logger.info(f"Generating Lossless PDF with {total} pages using img2pdf...")
+            if progress_cb:
+                progress_cb(0, total, f"Empaquetando {total} hojas sin pérdida...")
+            pdf_bytes = img2pdf.convert(valid_paths)
+            if progress_cb:
+                progress_cb(total, total, "Guardando archivo PDF...")
+            with open(tmp_out, "wb") as f_out:
+                f_out.write(pdf_bytes)
+        else:
+            logger.info(f"Generating High Quality (Optimized) PDF with {total} pages...")
+            with tempfile.TemporaryDirectory(prefix="icanscan_export_") as tmp_dir:
+                tasks = [
+                    (p, os.path.join(tmp_dir, f"page_{idx:05d}.jpg"))
+                    for idx, p in enumerate(valid_paths)
+                ]
+                jpeg_paths: List[str] = []
+                workers = min(4, max(1, os.cpu_count() or 2), len(tasks))
+                if workers > 1 and not progress_cb:
+                    with ThreadPoolExecutor(max_workers=workers) as ex:
+                        jpeg_paths = list(ex.map(_encode_single_jpeg, tasks))
+                else:
+                    for idx, task in enumerate(tasks, start=1):
+                        if progress_cb:
+                            progress_cb(idx - 1, total + 1, f"Optimizando hoja {idx} de {total}")
+                        jpeg_paths.append(_encode_single_jpeg(task))
 
-            with open(output_pdf_path, "wb") as f_out:
-                f_out.write(img2pdf.convert(jpeg_paths))
+                if progress_cb:
+                    progress_cb(total, total + 1, "Ensamblando documento PDF...")
+                with open(tmp_out, "wb") as f_out:
+                    f_out.write(img2pdf.convert(jpeg_paths))
+                if progress_cb:
+                    progress_cb(total + 1, total + 1, "Completado")
+
+        os.replace(tmp_out, output_pdf_path)
+    except BaseException:
+        if os.path.exists(tmp_out):
+            try:
+                os.remove(tmp_out)
+            except Exception:
+                pass
+        raise
 
     return output_pdf_path

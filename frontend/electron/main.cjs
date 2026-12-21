@@ -244,13 +244,27 @@ function createWindow() {
 
   mainWindow.on('closed', () => { mainWindow = null; });
 
+  // Automatic recovery if Chromium's renderer process ever hits an OS-level OOM or crash
+  // so the user is never stranded on a dead white window.
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    diag(`[renderer] render-process-gone reason=${details?.reason} exitCode=${details?.exitCode}`);
+    if (!quitting && mainWindow && details?.reason !== 'clean-exit') {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.reload();
+        }
+      }, 400);
+    }
+  });
+
   // Instant branded splash while the Python engine boots.
   mainWindow.loadFile(path.join(__dirname, 'loading.html'));
 }
 
 function registerIpc() {
-  ipcMain.handle('dialog:saveFile', async (event, suggestedName = 'DocScan_Reporte.pdf') => {
-    const ext = (path.extname(suggestedName || '') || '.pdf').replace('.', '').toLowerCase();
+  ipcMain.handle('dialog:saveFile', async (event, suggestedName = 'DocScan_Reporte.pdf', defaultDir = null) => {
+    const cleanBase = path.basename(suggestedName || 'DocScan_Reporte.pdf');
+    const ext = (path.extname(cleanBase) || '.pdf').replace('.', '').toLowerCase();
     const filterMap = {
       pdf: { name: 'Documento PDF (*.pdf)', extensions: ['pdf'] },
       zip: { name: 'Archivo comprimido ZIP (*.zip)', extensions: ['zip'] },
@@ -268,9 +282,13 @@ function registerIpc() {
       xml: { name: 'Archivo XML (*.xml)', extensions: ['xml'] }
     };
     const primaryFilter = filterMap[ext] || filterMap.pdf;
+    const resolvedDefaultPath =
+      defaultDir && fs.existsSync(defaultDir)
+        ? path.join(defaultDir, cleanBase)
+        : suggestedName;
     const result = await dialog.showSaveDialog(mainWindow, {
-      title: 'Guardar Archivo — iCanScan Studio',
-      defaultPath: suggestedName,
+      title: defaultDir ? 'Guardar en Google Drive — iCanScan Studio' : 'Guardar Archivo — iCanScan Studio',
+      defaultPath: resolvedDefaultPath,
       filters: [
         primaryFilter,
         { name: 'Todos los archivos (*.*)', extensions: ['*'] }
@@ -317,6 +335,15 @@ function registerIpc() {
     if (!targetPath || !fs.existsSync(targetPath)) return false;
     shell.showItemInFolder(targetPath);
     return true;
+  });
+
+  ipcMain.handle('shell:openExternal', async (event, targetUrl) => {
+    if (!targetUrl || typeof targetUrl !== 'string') return false;
+    if (/^(https?:|mailto:)/i.test(targetUrl)) {
+      await shell.openExternal(targetUrl);
+      return true;
+    }
+    return false;
   });
 }
 

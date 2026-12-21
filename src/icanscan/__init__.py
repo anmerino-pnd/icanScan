@@ -1,2 +1,3 @@
-def main() -> None:
-    print("Hello from icanscan!")
+"""iCanScan Studio Python Processing Engine."""
+
+__version__ = "1.5.0"

@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { AlertCircle, HelpCircle, X, Heart, ExternalLink, FolderOpen, FileCheck2 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import ShareOutputMenu from './ShareOutputMenu';
 
 export default function CustomModal({ isOpen, title, message, type = 'alert', onConfirm, onClose, savedPath }) {
   const { t } = useLanguage();
@@ -112,24 +113,33 @@ export default function CustomModal({ isOpen, title, message, type = 'alert', on
           {message}
         </p>
 
-        {canOpenNative && (
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '22px' }}>
-            <button
-              onClick={() => window.electronAPI.openPath(savedPath)}
-              className="btn btn-secondary"
-              style={{ padding: '8px 16px', fontSize: '1rem', background: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-            >
-              <ExternalLink size={16} color="var(--accent-blue)" />
-              {t('modal.openFile')}
-            </button>
-            <button
-              onClick={() => window.electronAPI.showItemInFolder(savedPath)}
-              className="btn btn-secondary"
-              style={{ padding: '8px 16px', fontSize: '1rem', background: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-            >
-              <FolderOpen size={16} color="var(--accent-red)" />
-              {t('modal.showInFolder')}
-            </button>
+        {savedPath && (
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: '22px', alignItems: 'center' }}>
+            {canOpenNative && (
+              <>
+                <button
+                  onClick={() => window.electronAPI.openPath(savedPath)}
+                  className="btn btn-secondary"
+                  style={{ padding: '8px 16px', fontSize: '1rem', background: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <ExternalLink size={16} color="var(--accent-blue)" />
+                  {t('modal.openFile')}
+                </button>
+                <button
+                  onClick={() => window.electronAPI.showItemInFolder(savedPath)}
+                  className="btn btn-secondary"
+                  style={{ padding: '8px 16px', fontSize: '1rem', background: '#ffffff', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <FolderOpen size={16} color="var(--accent-red)" />
+                  {t('modal.showInFolder')}
+                </button>
+              </>
+            )}
+            <ShareOutputMenu
+              filePath={savedPath}
+              suggestedName={savedPath.split(/[/\\]/).pop()}
+              compact
+            />
           </div>
         )}
 

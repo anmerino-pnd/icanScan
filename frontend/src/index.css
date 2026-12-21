@@ -74,11 +74,14 @@
   --shadow-xl: 8px 8px 0px 0px #2d2d2d;
   --shadow-postit: 5px 5px 0px 0px rgba(45, 45, 45, 0.25);
   
-  /* Wobbly Irregular Border Radii */
-  --wobbly-sm: 255px 15px 225px 15px / 15px 225px 15px 255px;
-  --wobbly-md: 35px 225px 25px 255px / 255px 25px 225px 35px;
-  --wobbly-lg: 45px 325px 35px 355px / 355px 35px 325px 45px;
-  --wobbly-pill: 255px 25px 225px 25px / 25px 225px 25px 255px;
+  /* Calibrated Hand-Cut Stationery Border Radii:
+     Organic, asymmetric paper-cut silhouette on every card size WITHOUT extreme 255px corner sweeps
+     that previously sliced inner rectangles or overlapped corner buttons. */
+  --wobbly-sm: 11px 16px 13px 15px / 15px 12px 16px 11px;
+  --wobbly-md: 15px 22px 17px 20px / 20px 15px 22px 16px;
+  --wobbly-lg: 18px 25px 19px 23px / 23px 18px 25px 19px;
+  --wobbly-pill: 18px 9px 17px 10px / 10px 16px 9px 18px;
+  --sheet-radius: 12px 15px 13px 14px / 14px 12px 15px 13px;
 }
 
 * {
@@ -163,7 +166,7 @@ h1, h2, h3, h4, h5, h6 {
   transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-/* Decorative Tape & Tacks */
+/* Decorative Tape */
 .tape-decoration {
   position: absolute;
   top: -12px;
@@ -175,10 +178,6 @@ h1, h2, h3, h4, h5, h6 {
   border: 1px dashed rgba(0,0,0,0.2);
   z-index: 10;
   pointer-events: none;
-}
-
-.tack-decoration {
-  display: none !important;
 }
 
 /* Geometrically Centered Icon Helper */
@@ -392,11 +391,8 @@ select option {
 }
 
 .sketch-select-dropdown {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  right: 0;
-  z-index: 99999;
+  position: fixed;
+  z-index: 2450;
   background: #ffffff;
   border: 2.5px solid var(--border-lead);
   border-radius: var(--wobbly-sm);
@@ -631,6 +627,8 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   display: flex;
   overflow: hidden;
   position: relative;
+  z-index: 1;
+  isolation: isolate;
   width: 100%;
 }
 
@@ -642,18 +640,21 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   flex-direction: column;
   min-height: 0;
   margin: 16px 0 16px 20px;
-  padding: 24px 20px 16px 24px;
+  padding: 20px 14px 16px 20px;
   box-sizing: border-box;
+  border-radius: var(--wobbly-lg);
 }
 
 .scanner-sidebar-scrollable {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: visible;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-right: 2px;
+  /* Extra right & bottom clearance so 3px-5px hard offset shadows on SketchSelect, buttons and post-its are never clipped */
+  padding: 4px 10px 10px 4px;
 }
 
 .export-clear-btn:hover {
@@ -687,21 +688,6 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   padding: 4px;
 }
 
-.export-bar {
-  flex-shrink: 0;
-  width: 100%;
-  padding: 12px 20px;
-  margin-top: 10px;
-  position: relative;
-  bottom: auto;
-  left: auto;
-  right: auto;
-  z-index: 10;
-  background: var(--bg-postit);
-  box-shadow: 0 -4px 0px 0px #2d2d2d, 4px 4px 0px 0px #2d2d2d;
-  box-sizing: border-box;
-}
-
 @media (max-height: 900px) {
   .scanner-sidebar {
     margin: 10px 0 10px 14px;
@@ -710,16 +696,6 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   .workspace-column {
     margin: 10px 14px 10px 12px;
   }
-  .export-bar {
-    padding: 8px 14px;
-    margin-top: 8px;
-  }
-}
-
-@media (max-width: 1150px) {
-  .export-bar-divider {
-    display: none;
-  }
 }
 
 .studio-modal-container {
@@ -727,7 +703,7 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   inset: 0;
   background: rgba(45, 45, 45, 0.92);
   backdrop-filter: blur(8px);
-  z-index: 1000;
+  z-index: 1500;
   display: flex;
   overflow: hidden;
 }
@@ -735,15 +711,17 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
 .studio-modal-aside {
   width: 380px;
   max-width: 100%;
+  height: 100%;
   border-left: 3px solid var(--border-lead);
   border-top: none;
   border-bottom: none;
   border-right: none;
-  border-radius: 0;
-  padding: 28px 24px;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 24px 22px;
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   background: var(--bg-paper);
   overflow-y: auto;
   flex-shrink: 0;
@@ -791,18 +769,15 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
 }
 
 /* Media Queries for Tablet, Small Desktop & Mobile Screens */
-@media (max-width: 1024px) {
-  .studio-modal-container {
-    flex-direction: column;
-    overflow-y: auto;
-  }
-
+@media (max-width: 1120px) {
   .studio-modal-aside {
-    width: 100%;
-    border-left: none;
-    border-top: 3px solid var(--border-lead);
+    width: 330px;
+    padding: 20px 18px;
+    gap: 16px;
   }
+}
 
+@media (max-width: 1024px) {
   .studio-layout {
     flex-direction: column;
     overflow-y: auto;
@@ -851,6 +826,28 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   }
 }
 
+@media (max-width: 760px) {
+  .studio-modal-container {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  /* Fixed viewport height for canvas on narrow screens so rotating portrait <-> landscape NEVER shifts Optical Params */
+  .studio-canvas-area {
+    height: 48vh !important;
+    min-height: 280px !important;
+    max-height: 48vh !important;
+    flex: none !important;
+  }
+
+  .studio-modal-aside {
+    width: 100%;
+    height: auto;
+    border-left: none;
+    border-top: 3px solid var(--border-lead);
+  }
+}
+
 @media (max-width: 640px) {
   header {
     padding: 12px 14px 0 14px !important;
@@ -867,10 +864,6 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
 
   .scanner-sidebar {
     padding: 24px 20px 16px 20px;
-  }
-
-  .page-grid-area {
-    padding: 8px 12px 180px 12px;
   }
 
   /* Auto-adapt grids inside tools and compressor */
@@ -1115,4 +1108,145 @@ select:focus, input[type="text"]:focus, input[type="number"]:focus {
   background: var(--accent-red);
   pointer-events: none;
   z-index: 6;
+}
+
+/* Ruled Paper Table Frame — keeps sticky headers & scrollbars flush without corner clipping */
+.paper-table-frame {
+  background: var(--bg-surface);
+  border: 2.5px solid var(--border-lead);
+  border-radius: var(--sheet-radius);
+  box-shadow: var(--shadow-md);
+  position: relative;
+}
+.diff-studio-maximized {
+  position: fixed !important;
+  inset: 10px !important;
+  z-index: 1200 !important;
+  height: auto !important;
+  width: auto !important;
+  border: 3px solid var(--border-lead);
+  border-radius: var(--wobbly-md);
+  box-shadow: 10px 10px 0px 0px rgba(25, 25, 25, 0.88);
+  padding: 12px 18px !important;
+  background: var(--bg-paper);
+}
+
+.diff-popover-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.diff-popover-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  min-width: 265px;
+  background: #ffffff;
+  border: 2.5px solid var(--border-lead);
+  border-radius: var(--wobbly-sm);
+  box-shadow: 5px 5px 0px 0px #2d2d2d;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-family: 'Patrick Hand', cursive, sans-serif;
+}
+
+.diff-menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 1.5px solid transparent;
+  border-radius: 7px;
+  padding: 7px 10px;
+  font-family: 'Patrick Hand', cursive, sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.1s ease;
+}
+
+.diff-menu-item:hover:not(:disabled) {
+  background: var(--bg-postit);
+  border-color: var(--border-lead);
+}
+
+.diff-figure-card {
+  margin: 8px 0 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fcfbf8;
+  border: 1.5px solid #d5cfc3;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+  cursor: zoom-in;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.diff-figure-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 3px 3px 0px 0px rgba(45, 45, 45, 0.25);
+}
+
+.diff-figure-card.fig-added {
+  background: #f0fdf4;
+  border: 2px solid #16a34a;
+}
+
+.diff-figure-card.fig-removed {
+  background: #fef2f2;
+  border: 2px dashed #ef4444;
+}
+
+.diff-splitter-col {
+  width: 8px;
+  padding: 0 !important;
+  background: #ebe6dc;
+  border-left: 1px solid #d5cfc3;
+  border-right: 1px solid #d5cfc3;
+  cursor: col-resize;
+  user-select: none;
+  position: relative;
+}
+
+.diff-splitter-col:hover,
+.diff-splitter-col.dragging {
+  background: #fde047;
+}
+
+.diff-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  line-height: 1.62;
+  table-layout: fixed;
+  background: #ffffff;
+}
+
+.diff-doc-table th {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #f4f1ea;
+  border-bottom: 2.5px solid var(--border-lead);
+  padding: 8px 12px;
+  text-align: left;
+  font-family: 'Kalam', cursive, sans-serif;
+  font-size: 0.98rem;
+  color: var(--text-primary);
+}
+
+.diff-doc-table td {
+  border-bottom: 1px solid #f1ede6;
+  padding: 4px 14px;
+  vertical-align: top;
+  white-space: pre-wrap;
+  word-break: break-word;
 }

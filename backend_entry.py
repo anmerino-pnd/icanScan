@@ -47,8 +47,12 @@ def _ensure_stdio():
 
 
 def _log_dir():
-    base = os.getenv("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".icanscan")
-    return os.path.join(base, "iCanScan", "logs")
+    try:
+        from icanscan.paths import get_logs_dir
+        return get_logs_dir()
+    except Exception:
+        base = os.getenv("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".icanscan")
+        return os.path.join(base, "iCanScan", "logs")
 
 
 def _setup_file_logging():

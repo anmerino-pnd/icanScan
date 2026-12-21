@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, RefreshCw, Sliders, Plus, Layers, ShieldCheck, Trash2, CheckCircle2, Download, FileDown, FolderOpen } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import SketchSelect from './SketchSelect';
+import ProgressBarCard from './ProgressBarCard';
 
 export default function ScannerControls({
   scanners,
@@ -24,7 +25,11 @@ export default function ScannerControls({
   setExportQuality,
   onClearSession,
   onExport,
-  isExporting
+  isExporting,
+  studioJob = null,
+  onCancelJob = null,
+  isHeavyBusy = false,
+  busyTooltip = ''
 }) {
   const { t } = useLanguage();
 
@@ -239,7 +244,8 @@ export default function ScannerControls({
               {onImport && (
                 <button 
                   onClick={onImport}
-                  disabled={isScanning || isImporting}
+                  disabled={isScanning || isImporting || isHeavyBusy}
+                  title={isHeavyBusy ? busyTooltip : t('scanner.importTitle')}
                   className="btn btn-secondary"
                   style={{
                     width: '100%',
@@ -263,6 +269,10 @@ export default function ScannerControls({
                     </>
                   )}
                 </button>
+              )}
+
+              {studioJob && studioJob.kind === 'studio_import' && (
+                <ProgressBarCard job={studioJob} onCancel={onCancelJob} compact />
               )}
             </div>
           </div>
@@ -344,7 +354,8 @@ export default function ScannerControls({
               {onExport && (
                 <button 
                   onClick={() => onExport(targetPages.map(p => p.id))} 
-                  disabled={isExporting}
+                  disabled={isExporting || isHeavyBusy}
+                  title={isHeavyBusy ? busyTooltip : ''}
                   className="btn btn-primary export-main-btn"
                   style={{ 
                     width: '100%',
@@ -374,6 +385,12 @@ export default function ScannerControls({
                     </>
                   )}
                 </button>
+              )}
+
+              {studioJob && studioJob.kind === 'studio_export' && (
+                <div style={{ marginTop: '10px' }}>
+                  <ProgressBarCard job={studioJob} onCancel={onCancelJob} compact />
+                </div>
               )}
             </div>
           </>
